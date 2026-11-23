@@ -131,11 +131,12 @@ export function mountActivity(box, o) {
       setText($("[data-cost]", row.el), r.cost_usd == null ? (r.cost_reason || "Not reported by agent") : money(r.cost_usd));
       $("[data-log]", row.el).hidden = !r.log;
       $("[data-cancel]", row.el).hidden = !["running", "retrying", "waiting", "queued"].includes(r.status);
-      const text = Array.isArray(r.display_tail) ? r.display_tail.slice(-row.lines).join("\n") : "No recorded output yet";
+      // Compare the rendered fallback too: an empty tail must not rewrite the pane on every tick.
+      const text = (Array.isArray(r.display_tail) ? r.display_tail.slice(-row.lines).join("\n") : "") || "No recorded output yet";
       const selection = window.getSelection?.();
       const protectedTail = row.el.contains(document.activeElement) || (String(selection || "") && row.el.contains(selection?.anchorNode));
       if (row.pre.textContent !== text && !protectedTail) {
-        const top = row.pre.scrollTop; row.pre.textContent = text || "No recorded output yet";
+        const top = row.pre.scrollTop; row.pre.textContent = text;
         row.pre.scrollTop = row.follow ? row.pre.scrollHeight : top;
         $("[data-jump]", row.el).hidden = row.follow;
       } else if (row.pre.textContent !== text) $("[data-jump]", row.el).hidden = false;

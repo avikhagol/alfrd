@@ -32,6 +32,37 @@ function fixture(tasks) {
 const task = (row, units, request = "r") => ({ row, request, status: "done", owner: "codex",
   logs: units.map((unit, i) => ({ unit, log: `${unit}-${i + 1}.log`, status: "done" })) });
 
+test("unchanged empty output does not rewrite the scroll pane on activity refresh", () => {
+  const t = task("a", ["empty"]);
+  const f = fixture([t]);
+  t.logs[0].display_tail = [];
+  try {
+    const row = f.box.querySelector(".chat-details").querySelector(".chat-run-rows").children[0];
+    const pre = row.querySelector(".chat-act-tail"), jump = row.querySelector("[data-jump]");
+    assert.equal(pre.textContent, "No recorded output yet");
+    let text = pre.textContent, top = 17, textWrites = 0, scrollWrites = 0;
+    Object.defineProperties(pre, {
+      textContent: { get: () => text, set: (value) => { text = value; textWrites++; } },
+      scrollTop: { get: () => top, set: (value) => { top = value; scrollWrites++; } },
+    });
+    for (let cycle = 0; cycle < 3; cycle++) f.api.kick();
+    assert.equal(textWrites, 0, "identical polls must retain the text node");
+    assert.equal(scrollWrites, 0, "identical polls must not reset scrolling");
+    assert.equal(top, 17);
+    // A focused pane must not advertise new output for the same empty tail either.
+    row.contains = () => true; jump.hidden = true; f.api.kick();
+    assert.equal(jump.hidden, true);
+    row.contains = () => false;
+    t.logs[0].display_tail = ["New output"]; f.api.kick();
+    assert.equal(text, "New output"); assert.equal(textWrites, 1);
+    f.api.kick(); assert.equal(textWrites, 1);
+    t.logs[0].display_tail = [""]; f.api.kick();
+    assert.equal(text, "No recorded output yet"); assert.equal(textWrites, 2);
+    f.api.kick(); assert.equal(textWrites, 2);
+    assert.equal(row.querySelector(".chat-act-tail"), pre);
+  } finally { f.api.stop(); }
+});
+
 test("Open log marks only the newest retry of the same task as latest", () => {
   const f = fixture([task("a", ["a1", "a2"]), task("b", ["b1", "b2", "b3"])]);
   try {
