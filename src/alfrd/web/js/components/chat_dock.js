@@ -121,10 +121,10 @@ function mount(host, p) {
       <button type="button" class="icon-btn sm" data-cd="close" aria-label="Close the chat dock" aria-keyshortcuts="Alt+Shift+A" title="Close (Alt+Shift+A)">${icon("close")}</button></header>
     <div class="cd-session-row"><label class="sr-only" for="cd-session">Session</label><select id="cd-session" class="input sm"></select><span id="cd-running" class="chat-running" role="img" aria-label="Running" title="Running" hidden></span><button type="button" class="btn sm" data-cd="new">${icon("plus")} New</button></div>
     <p class="cd-progress small" id="cd-progress" aria-live="off"></p>
-    <div class="chat-log cd-log" id="cd-log" tabindex="0" aria-label="Messages"></div>
+    <div class="chat-transcript-frame"><div class="chat-log cd-log" id="cd-log" tabindex="0" aria-label="Messages"></div><div class="chat-jump-slot" id="cd-jump"></div></div>
     <p class="chat-stop-status muted small" role="status"></p>
     ${composerHtml("cd", { attachments: true })}`;
-  act = mountTranscript($("#cd-log", host), { project: () => D.project, sid: () => D.sid, busy: () => hasActivity(D.data), agentName, compact: true, state: () => D.data, error: () => D.error, messageHtml, viewGraph: () => $("#cd-full", el)?.click(), onReply: () => loadSession(), notes: () => D.notes.filter((n) => n.sid === D.sid && n.project === D.project),
+  act = mountTranscript($("#cd-log", host), { jumpHost: $("#cd-jump", host), project: () => D.project, sid: () => D.sid, busy: () => hasActivity(D.data), agentName, compact: true, state: () => D.data, error: () => D.error, messageHtml, viewGraph: () => $("#cd-full", el)?.click(), onReply: () => loadSession(), notes: () => D.notes.filter((n) => n.sid === D.sid && n.project === D.project),
     select: () => { $("#cd-full", el)?.click(); },
     openLog: (rel) => openLog(ctxRef, D.project, rel), cancel: cancelRow });
   draft = mountComposerDraft(host, "cd", { settings: () => D.data?.settings, createSession: newSession, onError: (m) => { D.sendError = m; $("#cd-send-error", host).textContent = m; } });
@@ -221,7 +221,8 @@ function draw() {
 
 function drawLog() {
   const box = $("#cd-log", el);
-  box.setAttribute("aria-busy", String(Boolean(!D.data && !D.error && (!D.sessions || D.sid))));
+  const busy = String(Boolean(!D.data && !D.error && (!D.sessions || D.sid)));
+  if (box.getAttribute("aria-busy") !== busy) box.setAttribute("aria-busy", busy);
   if (D.data) { act?.update(D.data, D.notes.filter((n) => n.sid === D.sid && n.project === D.project)); conversationStarter(box); return; }
   if (D.error) sourceHTML(box, `<p class="callout fail small" role="alert">${esc(D.error)} <button type="button" class="btn sm" data-cd="refresh">Retry</button></p>`);
   else if (D.sessions && !D.sessions.length) sourceHTML(box, `<div class="empty small"><p>No conversations in ${esc(ctxRef?.projectName?.(D.project) || D.project)}.</p><button type="button" class="btn sm primary" data-cd="new">New session</button></div>`);
@@ -250,7 +251,7 @@ function drawProgress() {
       ${warned ? `<span class="badge tone-warn" title="Tasks over chat.warn_task_cost_usd">${icon("alert")}<span>${warned} over cost warning</span></span>` : ""}
       ${D.data?.blockers?.some((b) => b.needs === "user") ? `<a class="badge tone-warn" href="${esc($("#cd-full", el).getAttribute("href"))}">${icon("alert")}<span>decision needed</span></a>` : ""}`;
   } else if (D.data) html = `<span class="muted">No request yet.</span>`;
-  if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
+  refreshHTML(box, html);
 }
 
 // --- actions -----------------------------------------------------------------------

@@ -15,22 +15,22 @@ import { logItem, logForTarget, projectLogs, zoomablePre } from "./tails.js";
 import { scoped } from "../data/workspace.js";
 import { RUN_STATUS, CELL, activePlan, cellMenu, countsLine, loadPlan, logButtons, planAct, planOf, planOverlay, plansAvailable, releasePlanPin, renderSchedule, runTargets, usageButton, withChatRuns } from "./plans.js";
 
-let wfe = null; // workflow_editor.js, loaded on first use
+let wfe = null;
 const loadEditor = () => import("./workflow_editor.js").then((m) => (wfe = m));
 const canEditWf = (ctx, p) => p && ctx.state.trees?.[p]?.manifestText != null;
-let ops = null; // canvas_ops.js: context menus, connect, step configuration (loaded on first use)
+let ops = null;
 const loadOps = () => import("./canvas_ops.js").then((m) => (ops = m));
 const COMPACT = "ui:shell.v2.compact";
-/** Compact workflow mode: header and sidebar stay, the main area shows only the canvas. */
+
 export const compact = () => storage.get(COMPACT, false) === true;
 document.body?.classList.toggle("wf-compact", compact());
 export function setCompact(ctx, on = !compact()) {
-  storage.set(COMPACT, on); // at once: a reload right after keeps it
+  storage.set(COMPACT, on);
   document.body.classList.toggle("wf-compact", on);
   ctx.update();
   requestAnimationFrame(() => { const el = $("#view-workflow"); if (el) drawViewport(el); });
 }
-const mode = () => (compact() ? "graph" : ui.mode); // compact shows the graph; the saved mode is kept
+const mode = () => (compact() ? "graph" : ui.mode);
 
 const W = 1040;
 const GAP = 32;
@@ -39,8 +39,7 @@ const BANNER_H = 46;
 const STAGE_GAP = 40;
 
 const UI_FIELDS = ["zoom", "panX", "panY", "mode", "minimap", "selected", "tab", "inspector", "fitted", "layoutKey"];
-// Per project: pan/zoom, selected step, inspector and an unsaved parameter draft.
-// The step inspector starts folded (it opens when a step is picked); "inspector.v2" applies that once to saved states.
+
 const foldOnce = !storage.get("ui:workflow.inspector.v2");
 storage.set("ui:workflow.inspector.v2", true);
 const ui = scoped("workflow", () => ({
@@ -52,7 +51,7 @@ const ui = scoped("workflow", () => ({
 }));
 const remember = () => saveUi("workflow.v2", ui, UI_FIELDS);
 
-const planRequested = new Set(); // projects whose plan state was fetched once by the Workflow view
+const planRequested = new Set();
 
 const sim = {
   active: false,
@@ -75,7 +74,6 @@ export function resetSimulation() {
   Object.assign(sim, { active: false, paused: false, statuses: {}, progress: {}, notes: {}, modeled: {}, realMs: {}, elapsed: 0, timer: null, logs: [], targetId: null });
 }
 
-// Editing: the draft (skipped steps included).
 function wfOf(ctx) {
   return wfe?.previewWorkflow(wfProject(ctx)) || ctx.state.workflow;
 }
@@ -93,12 +91,9 @@ function baseStatus(ctx, key) {
   return t?.steps?.[key]?.status || "pending";
 }
 
-
-// The selected project only: a stale target from another project must never decide it.
 function wfProject(ctx) {
   return ctx.activeProject ? ctx.activeProject() : ctx.state.selectedProject !== "all" ? ctx.state.selectedProject : null;
 }
-
 
 function overlay(ctx) {
   const project = wfProject(ctx);
@@ -114,7 +109,6 @@ function statusOf(ctx, key) {
   return baseStatus(ctx, key);
 }
 
-
 function displayStatus(ctx, step) {
   const st = statusOf(ctx, step.key);
   if (st !== "pending") return st;
@@ -122,14 +116,13 @@ function displayStatus(ctx, step) {
   return ready ? "pending" : "queued";
 }
 
-
 function computeLayout(ctx) {
   const wf = wfOf(ctx);
   const key = `layout:${wf.name}:${wf.steps.map((s) => s.key).join(",")}`;
   if (ui.layoutKey !== key || !ui.layoutLoaded) {
     const same = ui.layoutKey?.startsWith(`layout:${wf.name}:`) && ui.layoutLoaded;
-    if (!same) ui.fitted = false; // a different workflow: fit once
-    // A step added or removed keeps the other steps where they were placed.
+    if (!same) ui.fitted = false;
+
     const carried = same ? Object.fromEntries(Object.entries(ui.layout || {}).filter(([k]) => wf.steps.some((s) => s.key === k))) : {};
     ui.layoutKey = key;
     ui.layout = storage.get(key, null) || carried;
@@ -149,7 +142,7 @@ function computeLayout(ctx) {
       const row = Math.floor(i / perRow);
       const auto = { x: col * (w + GAP), y: y + row * (NODE_H + GAP), w };
       const saved = ui.layout[k];
-      pos[k] = saved ? { ...auto, x: saved.x, y: saved.y, ...(saved.w ? { w: saved.w } : {}) } : auto; // a step placed on the canvas keeps its width
+      pos[k] = saved ? { ...auto, x: saved.x, y: saved.y, ...(saved.w ? { w: saved.w } : {}) } : auto;
     });
     y += Math.ceil(n / perRow) * (NODE_H + GAP) - GAP + STAGE_GAP;
   });
@@ -157,7 +150,6 @@ function computeLayout(ctx) {
   const maxY = Math.max(y, ...Object.values(pos).map((p) => p.y + NODE_H + 20));
   return { pos, banners, width: maxX, height: maxY };
 }
-
 
 function edgeClass(ctx, from, to) {
   const a = statusOf(ctx, from);
@@ -168,7 +160,6 @@ function edgeClass(ctx, from, to) {
   if (a === "completed") return "e-ready";
   return "e-idle";
 }
-
 
 export function mount(el, ctx) {
   el.innerHTML = `<div class="wf">
@@ -200,7 +191,7 @@ export function mount(el, ctx) {
       const p = ui.currentLayout.pos[key];
       drag = { kind: "node", key, sx: e.clientX, sy: e.clientY, ox: p.x, oy: p.y, moved: false };
     } else if (!node) {
-      const edge = e.target.closest("[data-edge]"); // a click on it (no pan) opens its menu
+      const edge = e.target.closest("[data-edge]");
       drag = { kind: "pan", sx: e.clientX, sy: e.clientY, ox: ui.panX, oy: ui.panY, edge: edge && { ...edge.dataset } };
       canvasEl.classList.add("panning");
     }
@@ -309,7 +300,7 @@ export function mount(el, ctx) {
   ["input", "change", "click"].forEach((type) => on(el, type, "[data-sx]", (e, t) => loadOps().then((m) => m.inspectorEvent(ctx, api, e, t))));
   document.addEventListener("fullscreenchange", () => {
     const fs = document.fullscreenElement;
-    // Menus, dialogs and toasts must render inside the fullscreen element to be seen.
+
     ["#modal-host", "#toasts"].forEach((id) => { const n = $(id); if (n) (fs || document.body).appendChild(n); });
     const b = $("[data-act=fullscreen]", el);
     if (b) { b.setAttribute("aria-pressed", String(Boolean(fs))); b.title = fs ? "Exit fullscreen (F)" : "Fullscreen (F)"; }
@@ -334,13 +325,12 @@ export function mount(el, ctx) {
     const key = inp.dataset.param;
     let v = inp.type === "checkbox" ? inp.checked : inp.value;
     if (inp.dataset.type === "Float" || inp.dataset.type === "Integer") v = v === "" ? "" : Number(v);
-    if (inp.dataset.type === "List") { try { v = JSON.parse(v); } catch { /* keep text while typing */ } }
+    if (inp.dataset.type === "List") { try { v = JSON.parse(v); } catch {  } }
     ui.draft[group][key] = v;
     $("#wf-apply", el)?.removeAttribute("disabled");
   });
 }
 
-/** What canvas_ops.js may use of this view (kept small: canvas.js loads at startup). */
 function apiFor(el, ctx) {
   return {
     ui, el,
@@ -381,7 +371,6 @@ function ensureDraft(ctx) {
   }
 }
 
-
 export function showStep(ctx, key) {
   select(ctx, key);
   ctx.goTo("workflow");
@@ -389,7 +378,7 @@ export function showStep(ctx, key) {
 
 function select(ctx, key) {
   if (!key) return;
-  if (ops && key !== ui.selected && !ops.mayLeaveStep(ctx, wfProject(ctx))) return; // unapplied step configuration
+  if (ops && key !== ui.selected && !ops.mayLeaveStep(ctx, wfProject(ctx))) return;
   ui.selected = key;
   wfe?.selectStep(wfProject(ctx), key);
   ui.inspector = true;
@@ -417,7 +406,7 @@ function fit(el) {
   const r = c.getBoundingClientRect();
   if (!r.width) return;
   const L = ui.currentLayout;
-  const reserve = ui.minimap ? 118 : 40; // keep the mini-map from covering the last stage
+  const reserve = ui.minimap ? 118 : 40;
   const z = Math.min(1.25, Math.max(0.3, Math.min((r.width - 48) / L.width, (r.height - reserve) / L.height)));
   ui.zoom = z;
   ui.panX = (r.width - L.width * z) / 2;
@@ -435,7 +424,6 @@ function applyTransform(el) {
   if (fz) fz.textContent = `Zoom ${Math.round(ui.zoom * 100)}%`;
   drawViewport(el);
 }
-
 
 function act(el, ctx, name, button) {
   switch (name) {
@@ -545,7 +533,6 @@ async function applyDraft(ctx) {
   ui.draft = null;
   ctx.update();
 }
-
 
 function modeledSeconds(ctx, key) {
   const t = ctx.target();
@@ -692,7 +679,7 @@ async function fetchRunLogs(ctx) {
   const signal = ctx.selection();
   try {
     const data = await server.runLogs(t.runId, signal);
-    if (signal.aborted) return; // another target is selected now
+    if (signal.aborted) return;
     const lines = (data.logs || data.entries || []).map((l) => (typeof l === "string" ? l : `${l.created_at || ""} ${l.level || ""} ${l.message || JSON.stringify(l)}`));
     t._runLogs = lines;
     ctx.update();
@@ -702,16 +689,11 @@ async function fetchRunLogs(ctx) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Rendering
-
-// A chat session's run picked in Runs replaces Graph / List (components/chat_runs.js) until
-// Back to the workflow, another run, or leaving Workflow (other sections show workflow runs only).
 const chatRun = (ctx, p) => planOf(p)?.plan?.chat && ctx.chatOn?.();
 const unpinChat = (ctx, p) => { if (planOf(p)?.plan?.chat) { releasePlanPin(p); loadPlan(ctx, p, { quiet: true }); } };
 
 export function leave(ctx) {
-  /* keep simulation running in the background */
+
   if (ctx) unpinChat(ctx, wfProject(ctx));
 }
 
@@ -719,7 +701,7 @@ export function showRun(ctx, project, id = null) {
   if (ctx.switchProject) ctx.switchProject(project, { restoreView: false, push: true });
   else ctx.state.selectedProject = project;
   if (ctx.target()?.project !== project) ctx.state.selectedTarget = null;
-  if (id) loadPlan(ctx, project, { id }); // that run, not the newest
+  if (id) loadPlan(ctx, project, { id });
   ui.mode = "schedule"; remember(); ctx.navigate("workflow");
 }
 
@@ -744,7 +726,7 @@ export function render(el, ctx) {
   const sched = $("#wf-sched", el);
   list.hidden = m !== "list" && !cr;
   sched.hidden = m !== "schedule";
-  // Each project remembers its own mode: never keep another project's rows in an inactive pane.
+
   if (list.hidden) list.innerHTML = "";
   if (sched.hidden) sched.innerHTML = "";
   el.querySelector(".wf")?.classList.toggle("list-mode", m !== "graph" || Boolean(cr));
@@ -784,7 +766,6 @@ function runGroup(ctx, project) {
   </div>`;
 }
 
-// Pause / Resume / Run now / Cancel for the run shown, only those valid in its state.
 function planControls(p) {
   const b = (act, ic, label) => `<button class="icon-btn" data-plan="${act}" aria-label="${label} run ${esc(p.id)}" title="${label}">${icon(ic)}</button>`;
   return (p.start_at ? b("start-now", "play", "Start now") : p.status === "running" ? b("pause", "pause", "Pause (the current command finishes)") : b("resume", "play", "Resume"))
@@ -826,13 +807,11 @@ function renderToolbar(el, ctx) {
 }
 
 const MAX_INFO_TARGETS = 3;
-// A plan without a targets list runs every row of its table.
-export const hasTarget = (p, name) => (p.targets?.length ? p.targets.includes(name) : !p.target || p.target === name);
-const scopedFor = new Map(); // project → header target the shown run was chosen for
-const scopedRun = new Map(); // project → run id loaded for it (not "picked" by hand)
 
-// Once per header target: if the shown run lacks it, load its newest run (an active one first).
-// A run picked by hand afterwards stays until the target changes.
+export const hasTarget = (p, name) => (p.targets?.length ? p.targets.includes(name) : !p.target || p.target === name);
+const scopedFor = new Map();
+const scopedRun = new Map();
+
 export function scopeRun(ctx, project) {
   const t = ctx.target(), s = planOf(project);
   if (t?.project !== project) return scopedFor.delete(project);
@@ -844,8 +823,6 @@ export function scopeRun(ctx, project) {
   if (run) { scopedRun.set(project, run.id); loadPlan(ctx, project, { id: run.id, quiet: true }); }
 }
 
-// With runs: the header target's run (see scopeRun), else the shown run's targets.
-// Without runs (imports, offline): the header selection overlays its results.
 export function infoHead(ctx, project) {
   const facts = (t) => {
     const c = t?.columns || {};
@@ -974,7 +951,7 @@ function drawEdges(el, ctx) {
     const cls = skipped.has(d) || skipped.has(s.key) ? "e-idle e-skip" : edgeClass(ctx, d, s.key);
     const k = cls.split(" ")[0].slice(2);
     const path = edgePath(L.pos[d], L.pos[s.key]);
-    const hl = ui.selected === d || ui.selected === s.key ? " e-hl" : ""; // the selected step's dependencies
+    const hl = ui.selected === d || ui.selected === s.key ? " e-hl" : "";
     return `<path d="${path}" class="edge ${cls}${hl}" marker-end="url(#ar-${k})"><title>${esc(d)} → ${esc(s.key)}</title></path>${editable && !cls.includes("e-skip") ? `<path d="${path}" class="edge-hit" data-edge data-from="${esc(d)}" data-to="${esc(s.key)}"><title>${esc(s.key)} waits for ${esc(d)} (click to disconnect)</title></path>` : ""}`;
   })).join("") + '<path id="wf-link" class="edge e-link" d=""/>';
 }
@@ -1040,7 +1017,7 @@ function renderInspector(el, ctx) {
   const configurable = canEditWf(ctx, wfProject(ctx));
   if (ui.tab === "step" && !configurable) ui.tab = "params";
   el.querySelector(".wf-main").classList.toggle("insp-folded", !ui.inspector);
-  el.querySelector(".wf-main").classList.toggle("insp-cfg", ui.inspector && ui.tab === "step"); // stays in compact mode
+  el.querySelector(".wf-main").classList.toggle("insp-cfg", ui.inspector && ui.tab === "step");
   if (!ui.inspector) {
     box.innerHTML = `<button class="fold-bar" data-fold="inspector" title="Show step inspector" aria-label="Show step inspector" aria-expanded="false">${icon("unfold")}<span>Inspector · ${esc(ui.selected || "")}</span></button>`;
     return;

@@ -1,7 +1,4 @@
 import { notificationPanel, mountNotifications } from "./notifications.js";
-// Studio settings (gear button): a fixed-size dialog, sections in a sidebar
-// (a strip on narrow screens), one visible at a time; only the section scrolls. Loaded with import() on first open.
-// `app` carries the shell functions the dialog drives (live, quit, project list …).
 
 import { $, esc, icon, bytes, storage, loadUi, saveUi, resetUi, loadCss } from "../utils/dom.js";
 import { server } from "../data/server.js";
@@ -116,8 +113,8 @@ export function openSettings(ctx, app) {
     });
     $("#set-clear", root).addEventListener("click", async () => {
       if (!confirm("Clear all saved Studio data?\n\nUnsaved task drafts and notes will be removed, with imported data, filters and folder attachments. Project files are not touched.")) return;
-      // Demo mode stays on this page: the tab's in-memory drafts must go as well.
-      try { (await import("./agent_modal.js")).forgetTaskDrafts(); } catch { /* never loaded: no drafts in memory */ }
+
+      try { (await import("./agent_modal.js")).forgetTaskDrafts(); } catch {  }
       app.resetAttachments();
       storage.clear();
       app.forgetFolderHandles();
@@ -132,7 +129,6 @@ export function openSettings(ctx, app) {
   queueMicrotask(() => $(`#set-tab-${section}`)?.focus());
 }
 
-/** Projects tab: fetched once per draw; the filter works on that list and keeps its input mounted. */
 async function drawProjects(ctx, app, root) {
   const table = $("#set-projects", root);
   if (!table) return;
@@ -148,7 +144,7 @@ async function drawProjects(ctx, app, root) {
     $("#set-retry", root).onclick = () => { table.innerHTML = '<li class="muted small">Loading projects…</li>'; drawProjects(ctx, app, root); };
     return;
   }
-  try { lost = await server.rediscoverable(); } catch { /* older server */ }
+  try { lost = await server.rediscoverable(); } catch {  }
   const scope = Array.isArray(server.session?.projects) ? new Set(server.session.projects) : null;
   const visOf = (key) => (key === server.session?.default_project ? "opened" : !scope || scope.has(key) ? "shown" : "hidden");
   const btn = $("#set-rediscover", root);
@@ -170,7 +166,7 @@ async function drawProjects(ctx, app, root) {
       actions: `<button class="btn sm" data-restore="${esc(c.root)}" ${canWrite && c.exists ? "" : "disabled"}>${icon("sync")} Restore</button>`,
     }) })),
   ];
-  // Case-insensitive substring over the full name and path; never changes visibility or selection.
+
   let touched = false;
   const show = () => {
     const q = filter.value.trim().toLowerCase();
@@ -251,30 +247,25 @@ async function drawProjects(ctx, app, root) {
   };
 }
 
-// The form model: each section saves alone with its own expected_revision; the server answers 409 when the form is stale.
 export const SECTIONS = Object.freeze([
   { scope: "browser", title: "Browser", note: "Remembered in this browser only." },
   { scope: "project", title: "Project", note: "Saved in the selected project's alfrd.yaml." },
   { scope: "machine", title: "User", note: "Saved once per user." },
 ]);
 
-// Chat switches: hidden (not greyed out) until the superuser turns Experimental features on.
 const CHAT_FLAGS = new Set(["ui.experimental_chat", "lockdown.chat"]);
-/** Whether a settings row is drawn: chat switches only with experimental features on. */
+
 export const rowShown = (flag, experimental) => experimental || !CHAT_FLAGS.has(flag?.key);
 
-/** The sections drawn: Project holds only chat settings, so it shows only while Chat mode is on. */
 export const visibleSections = (chatOn) => SECTIONS.filter((s) => s.scope !== "project" || chatOn);
 
 const REQUIRES = Object.freeze({ "features.experimental": "Experimental features" });
 
-/** The note under a flag: "Requires features.experimental" reads "Requires Experimental features". */
 export function reasonText(flag) {
   const reason = String(flag?.reason || "");
   return reason.replace(/Requires ([\w.]+(?:, [\w.]+)*)/, (_, keys) => `Requires ${keys.split(", ").map((k) => REQUIRES[k] || k).join(", ")}`);
 }
 
-/** `{disabled, reason}` of one flag row: a Read-only override or a missing requirement greys it out and says why. */
 export function fieldState(flag, { readOnly = false } = {}) {
   const missing = Boolean(flag?.disabled);
   const overridden = Boolean(flag?.locked) || (readOnly && flag?.scope !== "machine");
@@ -284,8 +275,6 @@ export function fieldState(flag, { readOnly = false } = {}) {
   return { disabled: false, reason: "" };
 }
 
-/** Saves one section through `post(path, payload)` (the server's mutate). Resolves `{scope, revision, values?, flags?}`;
- * a 409 rejects with `error.stale = true`. Browser values are stored here once the server has validated them. */
 export async function saveSection(scope, { changes, expected, project, post }) {
   try {
     if (scope === "browser") {
@@ -307,8 +296,6 @@ export async function saveSection(scope, { changes, expected, project, post }) {
   }
   throw new TypeError(`unknown settings section ${scope}`);
 }
-
-// --- Preferences: one form, three sections (Browser, Project, User), each saved alone -------------------------
 
 const SET_BROWSER = ["ui.live_updates", "ui.experimental_chat", "ui.browser_notifications", "ui.rows_per_page"];
 const SET_PROJECT = (f) => f.key === "chat.watch.enabled" || f.key === "chat.final_summary" || f.key === "chat.saved_skills" || /^chat\.agents\.\w+\.lean$/.test(f.key);

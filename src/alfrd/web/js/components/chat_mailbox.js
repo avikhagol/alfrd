@@ -67,8 +67,9 @@ export function mountMailbox(box, o) {
     const notice = snapshot.unsupported ? "Agent messages are unavailable on this server. Existing blockers remain in Decisions." : snapshot.stale ? "Messages paused — reconnecting" : announcement;
     if (status.textContent !== notice) status.textContent = notice;
     const peers = snapshot.messages.filter((m) => m.recipient?.kind !== "user" && (m.kind !== "reply" || m.sender?.kind !== "user"));
-    team.hidden = !peers.length;
-    $("[data-team-title]", team).textContent = `Team messages · ${peers.length}`;
+    if (team.hidden !== !peers.length) team.hidden = !peers.length;
+    const title = $("[data-team-title]", team), label = `Team messages · ${peers.length}`;
+    if (title.textContent !== label) title.textContent = label;
     reorder($("div", team), [...peers].sort(compareMail).map((m) => {
       if (!teamCards.has(m.id)) {
         const el = document.createElement("article"); el.className = "small"; el.dataset.mailId = m.id; el.tabIndex = -1;
@@ -130,15 +131,18 @@ export function mountMailbox(box, o) {
         $("[data-error]", card.el).textContent = "Permission changed. Review the current action details, then choose again.";
       }
       const actionScope = $("[data-action-scope]", card.el);
-      if (actionScope) actionScope.textContent = JSON.stringify({ action_hash: m.payload?.action_hash, action: m.payload?.action, target: m.payload?.target, arguments: m.payload?.arguments }, null, 2);
+      const actionText = JSON.stringify({ action_hash: m.payload?.action_hash, action: m.payload?.action, target: m.payload?.target, arguments: m.payload?.arguments }, null, 2);
+      if (actionScope && actionScope.textContent !== actionText) actionScope.textContent = actionText;
       card.message = current;
       const expired = m.expires_at && Date.parse(m.expires_at) <= Date.now();
       const pending = pendingMail(current);
-      $("fieldset", card.el).disabled = !pending || Boolean(card.sending) || (card.blockedVersion != null && m.version <= card.blockedVersion);
+      const fieldset = $("fieldset", card.el), disabled = !pending || Boolean(card.sending) || (card.blockedVersion != null && m.version <= card.blockedVersion);
+      if (fieldset.disabled !== disabled) fieldset.disabled = disabled;
       if (!pending && card.el.contains(document.activeElement)) { $("[data-resolution]", card.el).tabIndex = -1; $("[data-resolution]", card.el).focus({ preventScroll: true }); }
       if (!pending && m.kind !== "info") {
         const reply = snapshot.messages.find((r) => r.reply_to === m.id) || card.reply;
-        $("[data-resolution]", card.el).textContent = current.state === "resolved" ? `${resolvedLabel(card.reply)}${reply ? `: ${reply.payload.outcome === "answer" ? reply.payload.answer || reply.payload.choice_id : reply.payload.outcome === "approve" ? "Approved once" : "Denied"}` : ""}; agent will read it at its next checkpoint.` : expired ? "Expired" : current.state;
+        const resolution = $("[data-resolution]", card.el), text = current.state === "resolved" ? `${resolvedLabel(card.reply)}${reply ? `: ${reply.payload.outcome === "answer" ? reply.payload.answer || reply.payload.choice_id : reply.payload.outcome === "approve" ? "Approved once" : "Denied"}` : ""}; agent will read it at its next checkpoint.` : expired ? "Expired" : current.state;
+        if (resolution.textContent !== text) resolution.textContent = text;
       }
     }
     // Move existing cards, never replace their form, disclosure or unsent draft.

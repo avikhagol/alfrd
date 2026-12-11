@@ -21,13 +21,9 @@ const MANIFEST = /^\.?alfrd\.ya?ml$/i;
 
 export const canPickDirectory = () => typeof window !== "undefined" && typeof window.showDirectoryPicker === "function";
 
-/** Ask the user for the folder that holds alfrd.yaml. */
 export async function pickProjectFolder() {
   return window.showDirectoryPicker({ id: "alfrd-project", mode: "read" });
 }
-
-// ---------------------------------------------------------------------------
-// Handle store (IndexedDB; handles are structured-cloneable, File objects are not kept)
 
 const DB = "alfrd-studio";
 function db() {
@@ -54,10 +50,9 @@ export async function loadFolderHandle(project) {
   try { return (await tx("readonly", (s) => s.get(project))) || null; } catch { return null; }
 }
 export async function forgetFolderHandles() {
-  try { await tx("readwrite", (s) => s.clear()); } catch { /* ignore */ }
+  try { await tx("readwrite", (s) => s.clear()); } catch {  }
 }
 
-/** Re-grant read access to a stored handle (needs a user gesture the first time after a reload). */
 export async function ensureReadPermission(handle, { request = true } = {}) {
   if (!handle?.queryPermission) return true;
   const opts = { mode: "read" };
@@ -65,14 +60,11 @@ export async function ensureReadPermission(handle, { request = true } = {}) {
   return request ? (await handle.requestPermission(opts)) === "granted" : false;
 }
 
-// ---------------------------------------------------------------------------
-// Directory helpers
-
 async function children(dir) {
   const out = [];
   try {
     for await (const [name, handle] of dir.entries()) out.push({ name, handle, kind: handle.kind });
-  } catch { /* unreadable folder */ }
+  } catch {  }
   return out;
 }
 
@@ -115,7 +107,7 @@ export async function expandPatterns(base, patterns, fixed = {}, kind = "directo
           try {
             const h = want === "directory" ? await node.handle.getDirectoryHandle(seg) : await node.handle.getFileHandle(seg);
             next.push({ rel: join(seg), handle: h, groups: node.groups });
-          } catch { /* missing */ }
+          } catch {  }
           continue;
         }
         const re = segmentRegex(seg, node.groups);
@@ -141,27 +133,23 @@ async function pool(items, limit, fn) {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// The scan
-
 /**
  * @param {FileSystemDirectoryHandle} root folder picked by the user (holds alfrd.yaml)
  * @param {{onProgress?: (text:string)=>void}} opts
  */
 export async function scanProjectFolder(root, { onProgress = () => {}, statOnly = false } = {}) {
   const entries = [];
-  const jobs = []; // {rel, handle, max, lazy, hint}
+  const jobs = [];
   const t0 = performance.now();
   let listed = 0;
   const add = (rel, handle, opts = {}) => jobs.push({ rel, handle, ...opts });
 
-  // 1. alfrd.yaml (the chosen folder, or a direct child folder that holds it).
   let top = await children(root);
   let base = root;
   let prefix = "";
   let manifest = null;
   let manifestRel = "";
-  const nestedDir = top.find((c) => c.kind === "directory" && c.name === ".alfrd"); // .alfrd/alfrd.yaml outranks a root file
+  const nestedDir = top.find((c) => c.kind === "directory" && c.name === ".alfrd");
   const nested = nestedDir && (await children(nestedDir.handle)).find((x) => x.kind === "file" && x.name === "alfrd.yaml");
   if (nested) { manifest = nested; manifestRel = ".alfrd/alfrd.yaml"; }
   if (!manifest) manifest = top.find((c) => c.kind === "file" && MANIFEST.test(c.name));
@@ -172,7 +160,7 @@ export async function scanProjectFolder(root, { onProgress = () => {}, statOnly 
       if (m) { base = c.handle; prefix = c.name; top = inner; manifest = m; break; }
     }
   }
-  // No alfrd.yaml: the default one (assets/defaults/alfrd.yaml); a local file replaces it.
+
   const fallback = manifest ? null : defaultManifestText(root.name);
   if (!manifest && !fallback) throw new Error(`No alfrd.yaml in "${root.name}". Pick the folder that contains alfrd.yaml.`);
   const read = async (handle, max = MAX_TEXT) => {
@@ -185,14 +173,13 @@ export async function scanProjectFolder(root, { onProgress = () => {}, statOnly 
   if (!manifest) manifest = { name: "alfrd.yaml", default: true };
   entries.push({ rel: manifestRel || manifest.name, name: manifest.name, size: manifestRead.file.size, mtime: manifestRead.file.lastModified, text: manifestRead.text, default: manifest.default || undefined });
   let parsed = null;
-  try { parsed = parseYaml(manifestRead.text || ""); } catch { /* buildBundle reports the error */ }
+  try { parsed = parseYaml(manifestRead.text || ""); } catch {  }
   const block = (parsed && typeof parsed.avica === "object" && parsed.avica) || {};
   const pats = layoutPatterns(parsed);
   if (parsed) applyFieldAliases(parsed);
   const defs = studioManifest(parsed || {});
   onProgress("alfrd.yaml read");
 
-  // 2. Root files alfrd.yaml refers to: AVICA config, summary cache, dataset tables.
   const configName = block.config || "avica.inp";
   const targetsRel = String(defs.targets?.csv || "alfrd.targets.csv").replace(/^\.\//, "");
   const summaryNames = [block.config_summary_cache, "avica.summary.json", "avica.summary.txt"].filter(Boolean);
@@ -209,7 +196,7 @@ export async function scanProjectFolder(root, { onProgress = () => {}, statOnly 
     entries.push(e);
     early.push(e);
   }
-  // alfrd.yaml targets.csv below the root (e.g. lists/sources.csv).
+
   if (targetsRel.includes("/")) {
     const parts = targetsRel.split("/");
     const dir = await dirAt(base, parts.slice(0, -1).join("/"));
@@ -219,15 +206,14 @@ export async function scanProjectFolder(root, { onProgress = () => {}, statOnly 
       entries.push({ rel: targetsRel, name: parts[parts.length - 1], size: r.file.size, mtime: r.file.lastModified, text: r.text, hint: "targets" });
     }
   }
-  // Resolve target_dir exactly as buildAvicaIndex does (config ← summary).
+
   const config = Object.assign({}, ...early.filter((e) => /\.inp$/i.test(e.name)).map((e) => parseKeyValue(e.text || "")));
   const summaryEntry = early.find((e) => e.hint === "summary" && /\.json$/i.test(e.name)) || early.find((e) => e.hint === "summary");
   const summary = summaryEntry ? parseSummaryFile(summaryEntry.name, summaryEntry.text || "") : null;
   const pre = buildAvicaIndex([], { manifestAvica: block, manifest: parsed, config, summary });
   let targetDir = pre.targetDir;
   if (targetDir.startsWith("/") || !(await dirAt(base, targetDir))) {
-    // target_dir absolute (can't be mapped in the browser) or missing: first try the
-    // project root itself, then the folder holding <CODE>/wd*/ (same fallback as the index).
+
     const rootPats = pats.workdir.map((p) => p.replace(/^\{target_dir\}\//, ""));
     if ((await expandPatterns(base, rootPats, {}, "directory")).length) targetDir = ".";
     else {
@@ -239,10 +225,8 @@ export async function scanProjectFolder(root, { onProgress = () => {}, statOnly 
   }
   onProgress(`target_dir = ${targetDir}/`);
 
-  // 3. Result CSVs from the result_csv pattern.
   (await expandPatterns(base, pats.result_csv, { target_dir: targetDir }, "file")).forEach((h) => add(h.rel, h.handle));
 
-  // 4. Work dirs: avica.meta/, input templates, band dirs (names only).
   const metaDir = pats.meta_dir[0] || "avica.meta";
   const wds = await expandPatterns(base, pats.workdir, { target_dir: targetDir }, "directory");
   onProgress(`${wds.length} work dir(s)`);
@@ -262,7 +246,6 @@ export async function scanProjectFolder(root, { onProgress = () => {}, statOnly 
     }
   });
 
-  // 5. picard_input_template_update (configured, or an input_temp*update* folder next to alfrd.yaml).
   const updateRel = String(pre.values.picard_input_template_update || "").replace(/^\.\//, "").replace(/\/+$/, "");
   const updateDirs = updateRel
     ? [{ rel: updateRel, handle: await dirAt(base, updateRel) }]
@@ -271,7 +254,6 @@ export async function scanProjectFolder(root, { onProgress = () => {}, statOnly 
     (await children(u.handle)).filter((c) => c.kind === "file" && /\.inp$/i.test(c.name)).forEach((c) => add(`${u.rel}/${c.name}`, c.handle, { max: 512 * 1024 }));
   }
 
-  // 6. avica.logs/: crash snapshots are read, logs stay lazy (File objects).
   const logsDir = block.logs || "avica.logs";
   const logs = await dirAt(base, logsDir);
   if (logs) {
@@ -281,8 +263,6 @@ export async function scanProjectFolder(root, { onProgress = () => {}, statOnly 
     });
   }
 
-  // 7. Step logs and log artifacts from alfrd.yaml (listed; read when opened) and
-  //    measurement-set folders for overview.ms_path (names only, never entered).
   const ctxPaths = { logsDir, targetDir, metaDir, workdirs: wds.map((w) => ({ rel: w.rel, id: w.rel })) };
   const taken = new Set(jobs.map((j) => j.rel));
   for (const spec of logSpecs(defs)) {
@@ -302,12 +282,11 @@ export async function scanProjectFolder(root, { onProgress = () => {}, statOnly 
   }
   onProgress(`${taken.size} file(s) listed`);
 
-  // Read everything in parallel.
   onProgress(`reading ${jobs.length} file(s)…`);
   await pool(jobs, 16, async (j) => {
     const file = await j.handle.getFile();
     const name = j.rel.split("/").pop();
-    handleCache(base).set(j.rel, j.handle); // `rel` is relative to the project folder (base)
+    handleCache(base).set(j.rel, j.handle);
     if (statOnly) { entries.push({ rel: j.rel, name, size: file.size, mtime: file.lastModified, lazy: Boolean(j.lazy) }); return; }
     if (j.lazy) { entries.push({ rel: j.rel, name, size: file.size, mtime: file.lastModified, file }); return; }
     if (file.size > (j.max || MAX_TEXT)) { entries.push({ rel: j.rel, name, size: file.size, file }); return; }
@@ -322,10 +301,6 @@ export async function scanProjectFolder(root, { onProgress = () => {}, statOnly 
   return entries;
 }
 
-/**
- * Live updates in folder mode: `{rel: "kind:size:mtime"}` from a stat-only scan
- * (alfrd.yaml and the root config files are still read: they decide the layout).
- */
 export async function folderFingerprint(root) {
   const t0 = performance.now();
   const entries = await scanProjectFolder(root, { statOnly: true });
@@ -336,7 +311,6 @@ export async function folderFingerprint(root) {
   return { prints: out, ms: performance.now() - t0 };
 }
 
-/** What changed between two fingerprints: content changes and added/removed files vs. log growth. */
 export function diffFingerprints(old, next) {
   const changed = [];
   const removed = [];
@@ -355,7 +329,7 @@ export function diffFingerprints(old, next) {
   return { changed, removed, logs };
 }
 
-const handles = new WeakMap(); // root handle -> Map(rel -> FileSystemFileHandle)
+const handles = new WeakMap();
 function handleCache(root) {
   if (!handles.has(root)) handles.set(root, new Map());
   return handles.get(root);
@@ -373,12 +347,6 @@ async function fileHandleAt(root, rel) {
   return f;
 }
 
-/**
- * Read a growing file below a folder handle from byte `offset` (null: last `tail` bytes).
- * Same contract as the server's `…/file?offset=`: {text, offset, size, mtime, reset}.
- * `decoder` (a TextDecoder kept by the caller) carries a UTF-8 character split
- * between two reads.
- */
 export async function readFileRange(root, rel, offset = null, { tail = 400000, decoder = null } = {}) {
   let file;
   try {
@@ -388,11 +356,11 @@ export async function readFileRange(root, rel, offset = null, { tail = 400000, d
     throw error;
   }
   const size = file.size;
-  // No inode here: a rotated log is only noticed when it is shorter than what was read.
+
   const reset = offset == null || offset > size || size - offset > tail;
   const start = reset ? Math.max(0, size - tail) : offset;
   const dec = decoder || new TextDecoder();
-  if (reset) dec.decode(); // drop a partial character left from the old contents
+  if (reset) dec.decode();
   let text = start < size ? dec.decode(new Uint8Array(await file.slice(start, size).arrayBuffer()), { stream: true }) : "";
   if (reset && start > 0) {
     const cut = text.indexOf("\n");
@@ -401,7 +369,6 @@ export async function readFileRange(root, rel, offset = null, { tail = 400000, d
   return { text, offset: size, size, mtime: file.lastModified, id: null, reset };
 }
 
-/** Read a whole file below a folder handle; null when it does not exist. */
 export async function readWholeFromHandle(handle, rel) {
   const parts = String(rel).split("/").filter(Boolean);
   const name = parts.pop();
@@ -410,7 +377,6 @@ export async function readWholeFromHandle(handle, rel) {
   return f ? (await f.getFile()).text() : null;
 }
 
-/** Read a file (last 400 kB) below a stored folder handle, e.g. after a reload. */
 export async function readFileFromHandle(handle, rel) {
   const parts = String(rel).split("/").filter(Boolean);
   const name = parts.pop();
@@ -421,7 +387,6 @@ export async function readFileFromHandle(handle, rel) {
   return file.size > 400000 ? file.slice(file.size - 400000).text() : file.text();
 }
 
-/** Write a text file below a folder handle (asks for write permission). */
 export async function writeFileToHandle(handle, rel, text) {
   if (handle.requestPermission && (await handle.requestPermission({ mode: "readwrite" })) !== "granted") throw new Error("Write access was not granted.");
   const parts = String(rel).split("/").filter(Boolean);

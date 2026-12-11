@@ -7,18 +7,16 @@ import { studioManifest, templateName } from "../data/defs.js";
 import { scoped, stateOf, markDirty } from "../data/workspace.js";
 import { server } from "../data/server.js";
 
-// One draft per project: switching keeps unsaved edits; Save/Revert affect that project only.
 const SETTINGS = "settings";
 const fresh = () => ({ project: null, text: null, base: null, dirty: false, report: null, aliases: null, mode: "form", previewTpl: null });
 const ui = scoped(SETTINGS, fresh);
-let shown = null; // signature of what #ps currently shows (see render)
+let shown = null;
 let shownText = null;
 const FALLBACK_TEMPLATES = ["basic", "agent-loop", "avica"];
-let templates = null; // names from /studio/project-templates (fallback list without a server)
+let templates = null;
 let templatesLoading = false;
-let templateGeneration = 0; // a slower fetch for an older choice must not overwrite a newer one
+let templateGeneration = 0;
 
-/** Template names for the picker; fetched once, then the panel renders again. */
 function templateNames(el, ctx) {
   if (templates) return templates;
   if (ctx.state.mode !== "server") return (templates = FALLBACK_TEMPLATES);
@@ -35,7 +33,7 @@ function templateNames(el, ctx) {
 async function previewTemplate(el, ctx, template) {
   const generation = ++templateGeneration;
   const p = project(ctx);
-  const st = stateOf(p, SETTINGS); // the fetch may finish after a project switch
+  const st = stateOf(p, SETTINGS);
   try {
     const response = await fetch(`assets/templates/${encodeURIComponent(template)}.yaml`);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -57,7 +55,6 @@ function project(ctx) {
   return ctx.activeProject ? ctx.activeProject() : ctx.state.selectedProject !== "all" ? ctx.state.selectedProject : null;
 }
 
-// Only this project's own alfrd.yaml — never the previously shown project's text.
 function loadedText(ctx, p) {
   return ctx.state.trees?.[p]?.manifestText ?? "";
 }
@@ -75,17 +72,15 @@ function parse(text) {
   }
 }
 
-// Settings → Entrypoints card: the draft's agent commands, with found/missing from the saved file's probe.
 let probed = { project: null, at: 0, data: null, loading: false };
 
-/** The Entrypoints card body: one row per `entrypoint:` entry of the draft (name, program, status). */
 export function entrypointRows(data, probe = null) {
   const entries = (Array.isArray(data?.entrypoint) ? data.entrypoint : []).filter((e) => e && e.name);
   const status = Object.fromEntries((probe?.entrypoints || []).map((e) => [e.name, e]));
   const rows = entries.map((e) => {
     const cmd = Array.isArray(e.cmd) ? e.cmd.map(String) : [];
     const program = cmd[0] || "";
-    // the probe is of the saved file: an edited command is "not checked" until saved
+
     const p = status[e.name];
     const s = p && (p.cmd ? JSON.stringify(p.cmd) === JSON.stringify(cmd) : p.program === program) ? p : null;
     const chip = !s ? '<span class="badge" title="Save alfrd.yaml to check this command">not checked</span>'
@@ -116,7 +111,6 @@ function aliasRows(text) {
   return Object.entries(map).map(([from, to]) => ({ from: String(from), to: String(to) }));
 }
 
-/** Replace (or insert) the top-level `project_settings:` block, keeping the rest of the text. */
 export function setProjectSettings(text, settings) {
   const lines = String(text || "").split("\n");
   const start = lines.findIndex((l) => /^project_settings\s*:/.test(l));
@@ -124,7 +118,7 @@ export function setProjectSettings(text, settings) {
   if (start >= 0) {
     let end = start + 1;
     while (end < lines.length && !/^[^\s#]/.test(lines[end])) end += 1;
-    // Blank lines and comments just above the next key stay with that key.
+
     while (end > start + 1 && (/^\s*$/.test(lines[end - 1]) || /^#/.test(lines[end - 1]))) end -= 1;
     lines.splice(start, end - start, ...block);
   } else {
@@ -166,7 +160,7 @@ export function mount(el, ctx) {
   });
   on(el, "input", "#ps-yaml", (e) => { ui.text = e.target.value; setDirty(project(ctx), ui, true); ui.report = null; ui.aliases = null; renderStatus(el, ctx); });
   on(el, "keydown", "#ps-yaml", (e) => {
-    if (e.key === "Tab") { // two-space indent instead of leaving the editor
+    if (e.key === "Tab") {
       e.preventDefault();
       const t = e.target;
       const a = t.selectionStart;
@@ -179,7 +173,7 @@ export function mount(el, ctx) {
   on(el, "input", "[data-alias]", (e, inp) => {
     const [i, k] = inp.dataset.alias.split(":");
     ui.aliases[Number(i)][k] = inp.value;
-    shown = signature(ctx, project(ctx)); // the inputs already show this; no rebuild (and lost focus) needed
+    shown = signature(ctx, project(ctx));
   });
   on(el, "click", "[data-act]", async (e, b) => {
     const a = b.dataset.act;
@@ -196,7 +190,7 @@ export function mount(el, ctx) {
         const dialog = await import("./agent_settings_modal.js");
         if (a === "task") await dialog.openTask(ctx, p);
         else {
-          const st = stateOf(p, SETTINGS); // the dialog may close after a project switch
+          const st = stateOf(p, SETTINGS);
           await dialog.openAgentSettings(ctx, p, st.text, async (text) => {
             st.text = text; setDirty(p, st, true); st.report = validate(ctx, text); st.aliases = null;
             if (project(ctx) === p) render(el, ctx);
@@ -206,7 +200,7 @@ export function mount(el, ctx) {
       } catch (error) { ctx.toast(error.message, "fail"); }
     }
     if (a === "entrypoints-edit") {
-      // Advanced → Entrypoint is the full editor (cmd, adapter, stdin/output, lean, manual, review)
+
       if (ui.mode !== "form") { ui.mode = "form"; render(el, ctx); }
       try { if (!(await ui.formReady)?.openSection(el, "entrypoint")) ctx.toast("Open All settings, then Advanced… → Entrypoint", "info"); }
       catch (error) { ctx.toast(error.message, "fail"); }
@@ -248,7 +242,7 @@ async function save(el, ctx) {
   const invalid = el.querySelector("[data-yf]:invalid");
   if (invalid) { invalid.reportValidity(); return; }
   const p = project(ctx);
-  const st = stateOf(p, SETTINGS); // callbacks below may finish after a project switch
+  const st = stateOf(p, SETTINGS);
   const report = validate(ctx, st.text);
   st.report = report;
   if (!report.ok) { renderStatus(el, ctx); ctx.toast("Not saved: fix the errors first", "fail"); return; }
@@ -264,7 +258,7 @@ async function save(el, ctx) {
     done();
   } catch (error) {
     if (error.status !== 409) { ctx.toast(`Not saved: ${error.message}`, "fail"); return; }
-    // Changed on disk since it was loaded: show the difference instead of overwriting.
+
     ctx.openHistory(p, {
       conflict: error.body || {},
       proposed: saved,
@@ -289,14 +283,12 @@ function renderStatus(el, ctx) {
   drawEntrypoints(el, ctx);
 }
 
-/** Everything besides the editor text that the panel shows; a change means rebuild. */
 function signature(ctx, p) {
   const tree = ctx.state.trees?.[p] || {};
   return JSON.stringify([p, tree.manifestFile, !!tree.manifestDefault, ctx.state.workflowFile.name, ctx.state.mode,
     !!ctx.canWrite(p), ui.aliases, (ctx.state.aliases || []).length, ui.mode, ui.previewTpl, templates]);
 }
 
-/** Scroll, selection and focus of the editor, to carry over a rebuild. */
 function editorState(area) {
   if (!area) return null;
   return { top: area.scrollTop, start: area.selectionStart, end: area.selectionEnd, focus: document.activeElement === area };
@@ -321,7 +313,7 @@ export function render(el, ctx) {
   }
   if (!ui.aliases) ui.aliases = aliasRows(ui.text);
   if (ui.mode !== "yaml") ui.mode = "form";
-  // Preserve editor focus and scroll during unchanged live refreshes.
+
   const existing = $("#ps-yaml", el);
   const sig = signature(ctx, p);
   if (sig === shown && ((existing && existing.value === ui.text) || (shownText === ui.text && $("#ps-form", el)))) {

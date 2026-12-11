@@ -1,3 +1,4 @@
+import { refreshHTML } from "../utils/refresh.js";
 import { needsMe } from "./inbox.js";
 
 // Search only the list snapshot. Never fetch messages or change the selection.
@@ -64,19 +65,20 @@ export function destinationSession(sessions, remembered, explicit = null) {
     || sessions.find(activeSession)?.id || sessions[0]?.id || null;
 }
 
-// Keep the focused row in the document while allowing new/live rows around it.
+// Key the row wrapper too so reordering keeps each conversation's link/focus.
 export function paintSessionList(box, html) {
-  const focused = globalThis.document?.activeElement?.closest?.('.chat-session-item');
-  if (!focused || !box.contains(focused)) { box.innerHTML = html; return; }
-  const next = document.createElement('ul'); next.innerHTML = html;
-  const sid = focused.querySelector('a[data-sid]')?.dataset.sid;
-  const replacement = [...next.children].find((row) => row.querySelector('a[data-sid]')?.dataset.sid === sid);
-  if (!sid || !replacement) { box.innerHTML = html; return; }
-  const link = focused.querySelector('a[data-sid]'), fresh = replacement.querySelector('a[data-sid]');
-  link.className = fresh.className;
-  if (fresh.hasAttribute('aria-current')) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
-  link.innerHTML = fresh.innerHTML;
-  const nodes = [...next.children].map((row) => row === replacement ? focused : row);
-  for (const node of [...box.children]) if (node !== focused) node.remove();
-  nodes.forEach((node, i) => { if (box.children[i] !== node) box.insertBefore(node, box.children[i] || null); });
+  const next = document.createElement("ul"); next.innerHTML = html;
+  for (const row of next.children) {
+    const sid = row.querySelector("a[data-sid]")?.dataset.sid || row.querySelector("[data-rename]")?.dataset.rename;
+    if (sid) row.dataset.key = `session:${sid}`;
+  }
+  const edge = box.getBoundingClientRect().top;
+  const anchor = [...box.children].find((row) => row.getBoundingClientRect().bottom > edge);
+  const before = anchor?.getBoundingClientRect().top;
+  const changed = refreshHTML(box, next.innerHTML);
+  if (changed && anchor?.isConnected) {
+    const delta = anchor.getBoundingClientRect().top - before;
+    if (delta) box.scrollTop += delta;
+  }
+  return changed;
 }

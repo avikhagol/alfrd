@@ -1,7 +1,5 @@
 import { currentSteps } from "./chat_steps.js";
 // Project chat, pure helpers (no DOM): @-mentions, the task graph for the canvas, decisions,
-// task actions, progress and budget. Used by components/chat_view.js and components/chat_settings.js.
-// The server is the authority (alfrd/chat.py); these mirror its rules so the UI can explain them early.
 
 export const AGENT_KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const MENTION = /^@([A-Za-z0-9][A-Za-z0-9_-]{0,39})(?:\s+|$)([\s\S]*)$/;
@@ -9,10 +7,8 @@ export const TERMINAL = ["done", "failed", "cancelled", "blocked", "stopped"];
 export const RETRYABLE = ["failed", "blocked", "cancelled", "stopped"];
 export const REQUEST_ACTIVE = ["planning", "running", "needs_decision", "summarizing"];
 
-/** A state response to drop: an `unchanged` short-circuit, or a rev lower than the one already applied. */
 export const staleState = (applied, incoming) => !!incoming?.unchanged || incoming?.rev < applied?.rev;
 
-/** Mirrors chat.DEFAULTS (the presets the chat: block edits). */
 export const DEFAULTS = {
   orchestrator: "claude", orchestrator_model: "sonnet", escalation_model: "opus", final_summary: false, warn_task_cost_usd: null,
   delegate_decisions: "off", concurrency: 2, history_messages: 8,
@@ -48,7 +44,6 @@ export function mentionAt(text, caret) {
   return { start: lead, end, query: t.slice(lead + 1, end).toLowerCase() };
 }
 
-/** Agents for the autocomplete list: prefix matches first, then key/label/role matches. */
 export function agentOptions(agents = {}, query = "", orchestrator = null) {
   const q = String(query || "").toLowerCase();
   return Object.entries(agents).map(([key, a]) => {
@@ -67,8 +62,6 @@ export function applyMention(text, at, key) {
   return { text: t.slice(0, at.start) + insert + rest, caret: at.start + insert.length };
 }
 
-// --- statuses, graph ---------------------------------------------------------------
-
 const STATUS = {
   queued: { st: "queued", tone: "muted", label: "Queued", icon: "hourglass" },
   waiting: { st: "queued", tone: "muted", label: "Waiting on dependencies", icon: "hourglass" },
@@ -83,7 +76,6 @@ const STATUS = {
 };
 export const statusInfo = (s) => STATUS[s] || { st: "queued", tone: "muted", label: s || "Unknown", icon: "info" };
 
-/** Canvas edge class from the two ends' statuses (the Workflow view's colours). */
 export function edgeTone(from, to) {
   if (["failed", "blocked", "stopped"].includes(from) || ["failed", "blocked"].includes(to)) return "fail";
   if (to === "running") return "run";
@@ -93,8 +85,6 @@ export function edgeTone(from, to) {
 
 export const ORCH_KIND = { plan: "Plan", repair: "Repair", replan: "Replan", check: "Check", summary: "Summary" };
 
-/** The session graph ({nodes, edges}) as canvas nodes: owner label, status, dependency hint. `request` filters.
- *  Orchestrator rows (kind plan/repair/replan/summary) are nodes too (`orch`); `planned` edges link them to their tasks. */
 export function graphModel(graph, agents = {}, request = null, requests = []) {
   const nodes = (graph?.nodes || []).filter((n) => !request || n.request === request);
   const ids = new Set(nodes.map((n) => n.id));
@@ -116,20 +106,19 @@ export function graphModel(graph, agents = {}, request = null, requests = []) {
   };
 }
 
-/** Top-down layered layout (longest dependency path); positions in canvas units. */
 export function layoutGraph(nodes, edges, { w = 260, h = 128, gapX = 36, gapY = 56, layout = "spread" } = {}) {
   const deps = Object.fromEntries(nodes.map((n) => [n.id, []]));
   edges.forEach((e) => { if (e.to in deps && e.from in deps) deps[e.to].push(e.from); });
   const level = {};
   const depth = (id, seen = new Set()) => {
     if (id in level) return level[id];
-    if (seen.has(id)) return 0; // a cycle (never valid): flatten it instead of looping
+    if (seen.has(id)) return 0;
     seen.add(id);
     level[id] = Math.max(-1, ...deps[id].map((d) => depth(d, seen))) + 1;
     return level[id];
   };
   nodes.forEach((n) => depth(n.id));
-  // A summary call comes after its request's tasks (it has no edges of its own).
+
   nodes.filter((n) => n.kind === "summary" && !deps[n.id].length && !edges.some((e) => e.from === n.id))
     .forEach((n) => { level[n.id] = Math.max(0, ...nodes.filter((m) => m.request === n.request && m.kind !== "summary").map((m) => level[m.id] + 1)); });
   const rows = [];
@@ -145,7 +134,6 @@ export function layoutGraph(nodes, edges, { w = 260, h = 128, gapX = 36, gapY = 
   return { pos, width, height: Math.max(h, rows.length * (h + gapY) - gapY), order: rows.flat().filter(Boolean) };
 }
 
-/** Messages plus each specialist's result (summary, artifacts) that has no message of its own, in time order. */
 export function timeline(state) {
   const msgs = state?.messages || [];
   const told = new Set(msgs.map((m) => m.task).filter(Boolean));
@@ -155,16 +143,12 @@ export function timeline(state) {
   return [...msgs, ...results].map((m, i) => [m, i]).sort(([a, i], [b, j]) => (a.at && b.at && a.at !== b.at ? (a.at < b.at ? -1 : 1) : i - j)).map(([m]) => m);
 }
 
-/** A task's expected outputs as ALFRD froze them (absolute path, rev, earlier paths); tasks
- * planned before outputs were frozen fall back to the plan's paths. */
 export function taskOutputs(t) {
   if (Array.isArray(t?.outputs)) return t.outputs;
   return (t?.task?.expected_outputs || []).map((o, i) => ({ id: `o${i + 1}`, path: typeof o === "string" ? o : o?.path,
     description: typeof o === "string" ? "" : o?.description || "", rev: 1, history: [] })).filter((o) => o.path);
 }
 
-/** Public chat copy. Only complete, recognizable protocol envelopes are interpreted;
- * user JSON and ordinary code examples always remain untouched. Originals stay in details. */
 export function presentMessage(message, task) {
   const m = message || {}, original = String(m.text || "");
   const identity = m.role === "user" ? "You" : m.kind === "delegated_decision" ? "Orchestrator · decided for you" : m.kind === "output_changed" ? "ALFRD · output moved" : m.role === "system" ? "ALFRD" : m.agent || "ALFRD";
@@ -181,7 +165,7 @@ export function presentMessage(message, task) {
         : parsed.kind === "plan" ? Array.isArray(parsed.tasks) || Array.isArray(parsed.decisions) : typeof parsed.message === "string";
       if (valid) { envelope = parsed; prefix = fenced ? original.slice(0, fenced.index).trim() : ""; }
     }
-  } catch { /* not a complete protocol result */ }
+  } catch {  }
   const result = task?.result || envelope?.result;
   if (envelope) text = [prefix, result?.summary || envelope.message || (envelope.kind === "plan" ? "Planning the tasks" : "")].filter(Boolean).join("\n\n");
   else if (machine || (/^\s*(?:```json\s*)?\{/.test(fenced ? fenced[1] : original) && /"protocol"\s*:\s*"alfrd\.orchestration\/1"/.test(fenced ? fenced[1] : original))) {
@@ -192,7 +176,6 @@ export function presentMessage(message, task) {
     technical: text !== original ? original : null };
 }
 
-/** Request membership is explicit, never inferred from timestamps. */
 export function threadGroups(state) {
   const requests = state?.requests || [], newest = requests.at(-1)?.id;
   const groups = new Map(requests.map((request) => [request.id, { id: request.id, request, messages: [] }]));
@@ -220,7 +203,6 @@ export function requestSummary(state, request) {
     duration(p.seconds), money(request.usage?.total_cost_usd), files.size ? `${files.size} files` : ""].filter(Boolean).join(" · ");
 }
 
-/** Stable attempt identity: parallel tasks and retries never share a disclosure. */
 export const activityKey = (r) => `${r.request || ""}|${r.row}|${r.unit || "queued"}`;
 export function activityRows(state, items = [], request = null) {
   const rows = [];
@@ -238,12 +220,9 @@ export function activityRows(state, items = [], request = null) {
   return rows;
 }
 
-// --- tasks, decisions ------------------------------------------------------------
-
 export const canCancel = (task) => Boolean(task) && !TERMINAL.includes(task.status);
 export const canRetry = (task) => Boolean(task) && RETRYABLE.includes(task.status);
 
-/** The POST body for answering a blocker, or {error}. A blocker with options needs one of them or a written answer. */
 export function decisionPayload(blocker, { choice = "", answer = "" } = {}) {
   const c = String(choice || "").trim(), a = String(answer || "").trim();
   if (!c && !a) return { error: blocker?.options?.length ? "Pick an option or write an answer." : "Write an answer." };
@@ -252,15 +231,11 @@ export function decisionPayload(blocker, { choice = "", answer = "" } = {}) {
   return { ...(c ? { choice: c } : {}), ...(a ? { answer: a } : {}) };
 }
 
-// --- progress, usage ---------------------------------------------------------------
-
-/** The request the progress card follows: the newest active one, else the newest. */
 export function activeRequest(state) {
   const list = state?.requests || [];
   return [...list].reverse().find((r) => REQUEST_ACTIVE.includes(r.status)) || list[list.length - 1] || null;
 }
 
-/** Host-owned Stop: freeze the confirmation set; retries never absorb new tasks. */
 export function createRequestStop({ state, context, cancel, refresh, changed = () => {}, report = () => {}, confirm = (text) => globalThis.confirm(text) }) {
   let stopping = false, retry = null;
   const eligible = (s, id) => (s?.tasks || []).filter((t) => t.request === id && canCancel(t));
@@ -298,7 +273,6 @@ export function createRequestStop({ state, context, cancel, refresh, changed = (
   return api;
 }
 
-/** Request wall time, rounded once for both the individual and combined views. */
 export function requestTiming(req, now = Date.now()) {
   const ongoing = REQUEST_ACTIVE.includes(req?.status) && !req?.finished;
   const started = Number.isFinite(req?.created_ts) ? req.created_ts * 1000 : Date.parse(req?.created);
@@ -306,7 +280,6 @@ export function requestTiming(req, now = Date.now()) {
   return { ongoing, seconds: Number.isFinite(started) && Number.isFinite(ended) ? Math.max(0, Math.round((ended - started) / 1000)) : 0 };
 }
 
-/** Sum the same per-request records shown in the individual scope. Unknown fields stay unknown. */
 export function requestTotals(state, now = Date.now()) {
   const requests = state?.requests || [];
   const usage = Object.fromEntries(["input_tokens", "input_uncached_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens", "total_cost_usd"].map((key) => [key, null]));
@@ -323,7 +296,6 @@ export function requestTotals(state, now = Date.now()) {
   return { count: requests.length, seconds, ongoing, usage };
 }
 
-/** Progress and budget use of one request: task counts, cost and time against its bounds. */
 export function requestProgress(state, req, now = Date.now()) {
   if (!req) return null;
   const tasks = (state?.tasks || []).filter((t) => t.request === req.id && t.kind === "task");
@@ -344,8 +316,6 @@ export function requestProgress(state, req, now = Date.now()) {
   };
 }
 
-/** The token report of one usage record (agent_totals / a unit's usage): new input, cache read, cache write,
- *  output and cost; a part nobody reported stays null ("—"). */
 export function tokenReport(u) {
   const n = (v) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : null);
   const fresh = n(u?.input_uncached_tokens) ?? n(u?.input_tokens);
@@ -353,7 +323,6 @@ export function tokenReport(u) {
     cost: n(u?.total_cost_usd) };
 }
 
-/** "new 1.2k · cache read 40k · cache write 3k · out 900 · $0.042" (only the parts that were reported). */
 export function tokenLine(u) {
   const r = tokenReport(u);
   const k = (v) => (v >= 10000 ? `${Math.round(v / 1000)}k` : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : String(v));
@@ -362,7 +331,6 @@ export function tokenLine(u) {
   return parts.join(" · ");
 }
 
-/** Tasks of a request (or all) over their cost warning (chat.warn_task_cost_usd). */
 export const costWarnings = (state, request = null) => (state?.tasks || []).filter((t) => t.cost_warning && (!request || t.request === request));
 
 export const money = (v) => (v == null || !Number.isFinite(Number(v)) ? "—" : `$${Number(v).toFixed(Number(v) < 1 ? 3 : 2)}`);
@@ -372,12 +340,9 @@ export function duration(s) {
   return h ? `${h}h ${m}m` : m ? `${m}m ${r}s` : `${r}s`;
 }
 
-// --- chat: settings (Settings → Agent chat) --------------------------------------------
-
 const AGENT_FIELDS = ["label", "entrypoint", "cmd", "model", "adapter", "roles", "persona", "timeout", "lean", "env", "fallback", "model_option", "skills", "plugins", "mcp"];
 const SETTING_KEYS = ["orchestrator", "orchestrator_model", "escalation_model", "final_summary", "warn_task_cost_usd", "concurrency", "history_messages", "skill_selection", "delegate_decisions"];
 
-/** The effective chat settings of a `chat:` block (presets merged under it, `agent: null` removes one). */
 export function mergeChat(raw = {}) {
   const out = JSON.parse(JSON.stringify(DEFAULTS));
   const r = raw && typeof raw === "object" ? raw : {};
@@ -392,7 +357,6 @@ export function mergeChat(raw = {}) {
   return out;
 }
 
-/** The `chat:` block to write for effective settings `s`: every agent spelled out, removed presets as null. */
 export function chatBlock(s) {
   const agents = {};
   for (const key of Object.keys(DEFAULTS.agents)) if (!(key in s.agents)) agents[key] = null;
@@ -401,15 +365,15 @@ export function chatBlock(s) {
     for (const f of AGENT_FIELDS) {
       const v = a[f];
       if (v == null || v === "" || (Array.isArray(v) && !v.length) || (f === "env" && (typeof v !== "object" || !Object.keys(v).length))) continue;
-      if (f === "fallback" && !(v in s.agents)) continue; // its agent was removed
-      if (f === "lean" && v === false && !DEFAULTS.agents[key]?.lean) continue; // off is the default for new agents
+      if (f === "fallback" && !(v in s.agents)) continue;
+      if (f === "lean" && v === false && !DEFAULTS.agents[key]?.lean) continue;
       clean[f] = v;
     }
     agents[key] = clean;
   }
-  const model = (v) => (String(v ?? "").trim() || null); // empty: the orchestrator agent's own model
+  const model = (v) => (String(v ?? "").trim() || null);
   const warn = Number(s.warn_task_cost_usd) > 0 ? Number(s.warn_task_cost_usd) : null;
-  // chat.watch: only the keys that differ from the defaults (a block without it keeps the defaults)
+
   const watch = Object.fromEntries(Object.entries(s.watch || {})
     .filter(([k, v]) => k in DEFAULTS.watch && v !== "" && v != null)
     .map(([k, v]) => [k, ["enabled", "wake_orchestrator"].includes(k) ? Boolean(v) : Number(v)])
@@ -422,7 +386,6 @@ export function chatBlock(s) {
     ...(Object.keys(watch).length ? { watch } : {}), agents };
 }
 
-/** Problems with effective settings (mirrors chat.merge_settings); `personas` are the project's persona keys. */
 export function chatProblems(s, personas = []) {
   const errors = [];
   const keys = Object.keys(s.agents || {});
@@ -456,8 +419,6 @@ export function chatProblems(s, personas = []) {
   return errors;
 }
 
-// --- slash commands (handled in the browser, never sent) -------------------------------
-
 export const SLASH = [
   { cmd: "setup", hint: "Who does what: orchestrator, roles, models, fallbacks" },
   { cmd: "help", hint: "Commands and agents (not sent)" },
@@ -466,7 +427,6 @@ export const SLASH = [
 ];
 const slashList = (where) => SLASH.filter((c) => !c.where || c.where === where);
 
-/** Text starting with "/" (at the very start; " /x" sends as text): {cmd, args} | {error} | null. */
 export function parseSlash(text, where = "chat") {
   const t = String(text || "");
   if (t[0] !== "/") return null;
@@ -476,7 +436,6 @@ export function parseSlash(text, where = "chat") {
   return { error: `Unknown command /${m[1]} (${slashList(where).map((c) => `/${c.cmd}`).join(", ")}). Start with a space to send text that begins with /.` };
 }
 
-/** The `/word` typed at the start under the caret: {query} | null. */
 export function slashAt(text, caret) {
   const t = String(text || "");
   const m = /^\/[A-Za-z]*/.exec(t);
@@ -485,7 +444,6 @@ export function slashAt(text, caret) {
 
 export const slashOptions = (query = "", where = "chat") => slashList(where).filter((c) => c.cmd.startsWith(String(query).toLowerCase()));
 
-/** The local /help text: commands, then each agent with its roles, model and fallback. */
 export function helpText(settings, where = "chat") {
   const ag = settings?.agents || {}, o = settings?.orchestrator;
   return ["Commands (handled here, never sent):", ...slashList(where).map((c) => `  /${c.cmd} — ${c.hint}`),
@@ -494,30 +452,21 @@ export function helpText(settings, where = "chat") {
     ...(o ? ["", `Orchestrator: @${o} (plans ${settings.orchestrator_model || "agent model"}, escalation ${settings.escalation_model || "agent model"})`] : [])].join("\n");
 }
 
-// --- live activity (GET chat/sessions/<sid>/activity) -----------------------------------
-
-/** What a running unit is: "Planning request r0002", "Repair r0002", or the task title. */
 export function activityLabel(r) {
   if (!r?.kind || r.kind === "task") return r?.title || r?.row || "Task";
   return { plan: "Planning the tasks", repair: "Updating the plan", replan: "Updating the plan after your answer", summary: "Preparing the final answer" }[r.kind] || ORCH_KIND[r.kind] || "Orchestrator activity";
 }
 
-/** Whether to poll activity: a running/retrying row or an active request in the session state. */
 export const hasActivity = (state) => (state?.tasks || []).some((t) => ["running", "retrying"].includes(t.status))
   || (state?.requests || []).some((r) => REQUEST_ACTIVE.includes(r.status) && r.status !== "needs_decision");
 
-// --- /setup: roles, models, availability -----------------------------------------------
-
-/** Role words for the setup dialog: every agent's roles, then suggestions, without duplicates (orchestration is its own row). */
 export function roleWords(agents = {}, suggested = []) {
   const all = [...Object.values(agents).flatMap((a) => a.roles || []), ...suggested].map((r) => String(r).trim()).filter(Boolean);
   return [...new Set(all)].filter((r) => r !== "orchestration");
 }
 
-/** The agent holding `role` (first one), or "". */
 export const roleOwner = (agents = {}, role) => Object.keys(agents).find((k) => (agents[k].roles || []).includes(role)) || "";
 
-/** Move `role` to agent `key` ("" unassigns): removed from every other agent. Mutates and returns agents. */
 export function assignRole(agents, role, key) {
   for (const [k, a] of Object.entries(agents)) {
     const has = (a.roles || []).includes(role);
@@ -527,7 +476,6 @@ export function assignRole(agents, role, key) {
   return agents;
 }
 
-/** The backend of an agent: "ollama" | "hf" | "claude" | "codex" | "llm" | "" from its entrypoint, cmd and env. */
 export function backendOf(a = {}) {
   const cmd = [].concat(a.cmd || []).join(" "), ep = String(a.entrypoint || "");
   if (/llm[_-]chat/.test(cmd + ep)) return "llm";
@@ -537,17 +485,16 @@ export function backendOf(a = {}) {
 }
 
 const KNOWN_MODELS = { claude: ["opus", "sonnet", "haiku"], codex: ["gpt-5-codex", "gpt-5"], hf: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"] };
-/** Model suggestions for an agent: Ollama's installed models for Ollama agents, else known names per CLI. */
+
 export function modelHints(a, probe) {
   const b = backendOf(a);
   if (b === "ollama") return [...(probe?.ollama?.models || [])];
   if (b === "llm") return [...(probe?.ollama?.models || [])];
   const known = KNOWN_MODELS[b] || KNOWN_MODELS[a?.adapter] || [];
-  // Codex: the models this machine's Codex knows (its config.toml / models cache) come first.
+
   return b === "codex" ? [...new Set([...(probe?.codex?.models || []), ...known])] : known;
 }
 
-/** Availability badge of an agent from GET chat/probe: {tone, label, detail} | null (no probe). */
 export function probeBadge(key, a, probe) {
   const p = probe?.agents?.[key];
   if (!p) return null;
@@ -557,7 +504,6 @@ export function probeBadge(key, a, probe) {
   return p.available ? { tone: "ok", label: "Available", detail: p.path || p.program || "" } : { tone: "fail", label: "Not found", detail: p.detail || p.program || "" };
 }
 
-/** A free agent key for a preset: the preset key, else key-2, key-3 … */
 export function freeKey(agents, key) {
   let k = key, i = 1;
   while (k in agents) k = `${key}-${++i}`;
@@ -570,7 +516,7 @@ export function setupSummary(s) {
   const fb = Object.entries(s.agents).filter(([, a]) => a.fallback).map(([k, a]) => `@${k} falls back to @${a.fallback}`);
   return [`Setup saved: orchestrator @${s.orchestrator} (${s.orchestrator_model || s.agents[s.orchestrator]?.model || "agent model"})`, ...roles, ...fb].join(", ");
 }
-/** Scheduled check timestamps are offset-aware; tolerate sessions checked before this feature. */
+
 export function checkStatus(report, now = Date.now()) {
   const at = Date.parse(report?.at || "");
   if (!Number.isFinite(at)) return "Not checked yet";
@@ -581,7 +527,6 @@ export function checkStatus(report, now = Date.now()) {
   return `Checked ${age} · ${due}`;
 }
 
-/** A compact summary of the current request, using only the ordinary Chat snapshot. */
 export function runSummary(state) {
   const req = activeRequest(state);
   if (!req) return null;

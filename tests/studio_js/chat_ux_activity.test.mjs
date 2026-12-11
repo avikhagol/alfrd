@@ -92,6 +92,7 @@ test("island DOM, bounded shared polling, disclosure persistence and narrow layo
   assert.equal(await page.locator("#activity .chat-task-island .chat-run-row").count(), 4);
   assert.equal(await page.locator("#activity .chat-output[open]").count(), 0);
   assert.match(await page.locator("#activity [data-task-progress]").innerText(), /1 of 3 tasks complete/);
+  await page.locator("#activity .chat-task-context > summary").evaluateAll((nodes) => nodes.forEach((node) => { node.parentElement.open = true; }));
   assert.match(await page.locator("#activity [data-dependencies]").last().innerText(), /Depends on: a, b/);
   assert.match(await page.locator("#activity .chat-island-metrics").last().innerText(), /Elapsed Not started · Cost Not reported by agent/);
   assert.match(await page.locator("#activity .chat-island-metrics").first().innerText(), /\$0\.000/);

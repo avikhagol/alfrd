@@ -22,7 +22,6 @@ const CELL_TO = { done: "completed", failed: "failed", running: "running", block
 const WAITING = ["awaiting_response", "awaiting_review"];
 export const FILTERS_DEFAULT = { search: "", status: "all", run: "all" };
 
-/** Fetch the requested run and its handoffs without changing the Workflow selection. */
 export async function loadRunStatus(api, project, id = null, status = null) {
   status ||= await api.planStatus(project, id);
   const handoffs = status.plan?.loop ? (await api.handoffs(project, status.plan.id)).handoffs : [];
@@ -31,11 +30,6 @@ export async function loadRunStatus(api, project, id = null, status = null) {
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-/**
- * Build the grid from a cached plan status (server.planStatus result).
- * opts.label(baseStep, stepId) → visible column label; opts.handoffs → /handoffs items (optional).
- * → {kind: "loop"|"generic", columns:[{id,label}], groups:[{run, status, selected, rows, note}], empty?}
- */
 export function buildRunGrid(status, opts = {}) {
   const labelOf = opts.label || ((base) => base);
   if (!status) return { kind: "generic", columns: [], groups: [], empty: "unavailable" };
@@ -50,7 +44,7 @@ export function buildRunGrid(status, opts = {}) {
 
   const unitIter = new Map();
   units.forEach((u) => (u.steps || []).forEach((st) => { if (u.iteration) unitIter.set(st, Number(u.iteration)); }));
-  // Sequence loops (t001-claude, …): every turn is its own column on one row.
+
   const turnsOnly = loop && steps.length > 0 && steps.every((id) => /^t\d{3}-/.test(id));
   const split = (id) => {
     const m = /^i(\d+)[-_](.+)$/.exec(id);
@@ -141,7 +135,6 @@ const rowText = (g, row, columns) => [g.run, row.label, ...columns.flatMap((c) =
   return cell ? [c.label, GRID_STATUS[cell.status]?.label, cell.agent, cell.model, cell.error] : [];
 })].filter(Boolean).join(" ").toLowerCase();
 
-/** Apply Search / Status / Run filters. Returns a new grid; empty: "nomatch" when nothing is left. */
 export function filterRunGrid(grid, filters = FILTERS_DEFAULT, runLabel = (s) => s) {
   if (grid.empty) return grid;
   const f = { ...FILTERS_DEFAULT, ...filters };
@@ -160,7 +153,6 @@ export function filterRunGrid(grid, filters = FILTERS_DEFAULT, runLabel = (s) =>
 
 export const filtersActive = (f = {}) => Object.keys(FILTERS_DEFAULT).some((k) => (f[k] ?? FILTERS_DEFAULT[k]) !== FILTERS_DEFAULT[k]);
 
-/** Find one cell (for the detail dialog). Missing cells are "Not applicable". */
 export function findCell(grid, run, rowKey, step) {
   const g = grid.groups.find((x) => x.run === run);
   const row = g?.rows.find((r) => r.key === rowKey);
@@ -182,7 +174,6 @@ export function cellName(projectName, run, row, column, cell) {
     `step ${column.label}`, `status ${GRID_STATUS[cell.status]?.label || cell.status}`, cell.attempts > 1 ? `${cell.attempts} attempts` : ""].filter(Boolean).join(", ");
 }
 
-/** Empty-state HTML. reason: none | offline | error | loading | nomatch | unavailable. */
 export function emptyState(reason, { project = "", name = "", error = "" } = {}) {
   const p = esc(project);
   if (reason === "none") return `<div class="rg-empty"><p>No runs yet. Start a run from Workflow.</p><a class="btn primary" href="#/workflow">Open workflow</a></div>`;
@@ -193,10 +184,6 @@ export function emptyState(reason, { project = "", name = "", error = "" } = {})
   return `<div class="rg-empty"><p class="muted">Loading runs…</p></div>`;
 }
 
-/**
- * HTML for one project's section: heading, toolbar, run groups (or an empty state).
- * full: the unfiltered grid (for filter choices); grid: filtered grid. opts: {runLabel, error, index}.
- */
 export function renderRunGrid(project, name, full, grid, filters = FILTERS_DEFAULT, opts = {}) {
   const runLabel = opts.runLabel || ((s) => s);
   const f = { ...FILTERS_DEFAULT, ...filters };
@@ -234,12 +221,8 @@ function runGroup(project, name, grid, g, runLabel) {
     </table></div></div>`;
 }
 
-// ---- Agent-loop run history: one summary row per plan above the chosen run's step grid. ----
-
-// Plan statuses mapped onto the grid's status filter.
 const PLAN_GRID = { finished: "completed", failed: "failed", running: "running", cancelled: "cancelled", paused: "interrupted", interrupted: "interrupted" };
 
-/** runs: [{id, status}] (plan list, newest first) → the rows the Search / Status / Run filters keep (and only target's runs when given). */
 export function filterHistory(runs, filters = FILTERS_DEFAULT, runLabel = (s) => s, target = null) {
   const f = { ...FILTERS_DEFAULT, ...filters };
   const q = f.search.trim().toLowerCase();
@@ -249,7 +232,6 @@ export function filterHistory(runs, filters = FILTERS_DEFAULT, runLabel = (s) =>
 
 const dur = (s) => (s == null ? "—" : s >= 3600 ? `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`);
 
-/** Empty states of a loop project's history. reason: none | offline | error | loading | nomatch. */
 export function historyEmpty(reason, project, error = "", setup = false) {
   const p = esc(project);
   if (reason === "none") return `<div class="rg-empty"><p><b>No runs yet.</b> ${setup ? "Set up your agents, edit task.md" : "Edit task.md, review your agents"}, then start a run in Workflow.</p><div class="row gap wrap">${setup ? `<button class="btn sm" data-home-setup="${p}">${icon("gear")} Setup wizard</button>` : ""}<button class="btn sm" data-rh-task="${p}">${icon("edit")} Edit task</button><button class="btn sm primary" data-rh-workflow="${p}">${icon("workflow")} Open Workflow</button></div></div>`;
@@ -259,13 +241,6 @@ export function historyEmpty(reason, project, error = "", setup = false) {
   return `<div class="rg-empty"><p class="muted" role="status">Loading run history…</p></div>`;
 }
 
-/**
- * HTML for one agent-loop project: toolbar, run history (Run, [ALFRD project], Status,
- * Progress, Runtime, Open run, View results) and the step grid of the run chosen in the
- * Run filter (the latest by default; each run keeps its own step columns).
- * runs: [{id, status}] newest first; summary(id) → runSummary | null (not read yet).
- * opts: {runLabel, error, index, page, size, showProject, target (header target name), targetOnly}.
- */
 export function renderRunHistory(project, name, full, grid, runs, summary, filters = FILTERS_DEFAULT, opts = {}) {
   const runLabel = opts.runLabel || ((s) => s);
   const f = { ...FILTERS_DEFAULT, ...filters };
@@ -275,7 +250,7 @@ export function renderRunHistory(project, name, full, grid, runs, summary, filte
   const wrap = (body) => `<section class="rg" data-rg-section="${p}" aria-labelledby="${id}">${head}${body}</section>`;
   if (full.empty && full.empty !== "nomatch" && !runs.length) return wrap(historyEmpty(full.empty === "unavailable" ? "none" : full.empty, project, opts.error, opts.setup));
   const t = opts.target, only = Boolean(opts.targetOnly && t);
-  const pool = only ? filterHistory(runs, {}, runLabel, t) : runs; // the Run filter's choices
+  const pool = only ? filterHistory(runs, {}, runLabel, t) : runs;
   const shown = filterHistory(runs, f, runLabel, only ? t : null);
   const size = opts.size || 25;
   const pages = Math.max(1, Math.ceil(shown.length / size));
@@ -292,7 +267,7 @@ export function renderRunHistory(project, name, full, grid, runs, summary, filte
     const s = summary(r.id);
     const m = GRID_STATUS[PLAN_GRID[r.status]] || GRID_STATUS.pending;
     const pct = s?.total_turns ? Math.round(((s.completed_turns || 0) / s.total_turns) * 100) : 0;
-    const noResults = s && !s.ran; // nothing has run: no turn records to show
+    const noResults = s && !s.ran;
     const help = `rh-nr-${esc(project)}-${esc(r.id)}`;
     return `<tr data-rh-row="${esc(`${project}|${r.id}`)}">
       <th scope="row" class="rg-rowh rh-run" tabindex="0" title="Run ${esc(r.id)}"><span class="rh-label">Run <span class="mono">${esc(r.id)}</span></span></th>
@@ -313,7 +288,6 @@ export function renderRunHistory(project, name, full, grid, runs, summary, filte
   return wrap(`${toolbar}<p class="muted small rh-window">Loop runs among the newest 20 plans per project.</p>${table}${detail.map((g) => runGroup(project, name, grid, g, runLabel)).join("")}`);
 }
 
-/** Detail dialog body. logHtml: pre-rendered View log buttons (or ""). */
 export function cellDetail(projectName, found, logHtml = "", now = Date.now()) {
   const { group, row, column, cell } = found;
   const m = GRID_STATUS[cell.status] || GRID_STATUS.pending;

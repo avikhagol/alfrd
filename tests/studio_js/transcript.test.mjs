@@ -85,7 +85,7 @@ test("each request is its user message, one activity line, then the answer; noth
   assert.deepEqual(box.flow.children.map((n) => n.dataset.request), ["", "r1", "r1", "r1", "r2", "r2"]);
   assert.equal(lines.length, 2);
   const buttons = box.querySelectorAll("button").map((b) => b.textContent);
-  assert.deepEqual(buttons, ["New activity"], "no Collapse/Expand controls");
+  assert.deepEqual(buttons, ["↓"], "no Collapse/Expand controls");
 });
 
 test("nodes are keyed: polling keeps existing nodes, replaces changed content in place and drops removed ones", () => {

@@ -38,9 +38,9 @@
 
 .chat-composer .attach-tray:not(:has([data-attach-chips]:not(:empty))):not(:has([data-attach-reason]:not(:empty))) { display: none; }
 
-/* Keep the input and primary controls on one row, including while focused and in the dock. */
-.chat-composer-row { display: flex; align-items: flex-end; gap: var(--chat-space-2); min-width: 0; }
-.chat-composer-row .chat-input-wrap { flex: 1 1 0; min-width: 0; }
+/* The growing input spans one row; glyph controls share a compact toolbar below. */
+.chat-composer-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--chat-space-2); min-width: 0; }
+.chat-composer-row .chat-input-wrap { flex: 1 1 100%; min-width: 0; }
 .chat-composer-row > button { flex: 0 0 auto; align-self: center; }
 .chat-composer .chat-schedule-toggle > span { display: flex; align-items: center; justify-content: center; line-height: 1; }
 .chat-composer-row > [hidden], .chat-composer .chat-schedule[hidden] { display: none; }
@@ -73,9 +73,20 @@
 .chat-schedule-items li { padding:6px 0; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
 .chat-schedule-items p { white-space:pre-wrap; margin:3px 0; }
 .chat-schedule-status { font-size:12px; font-weight:600; }
-.chat-schedule dialog { max-width:min(440px,90vw); color:inherit; background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:20px; }
-.chat-schedule dialog label { display:block; margin-bottom:10px; }
-.chat-schedule dialog input, .chat-schedule dialog select { display:block; width:100%; }
+.chat-schedule dialog {
+  box-sizing: border-box; width: min(440px, calc(100vw - 32px)); max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px); margin: auto; overflow: auto; overscroll-behavior: contain;
+  color: var(--chat-text); background: var(--chat-surface); border: 1px solid var(--chat-border-strong);
+  border-radius: var(--chat-radius-card); padding: var(--chat-space-5); font: inherit;
+}
+.chat-schedule dialog::backdrop { background: color-mix(in srgb, var(--chat-text) 20%, transparent); }
+.chat-schedule dialog h2 { margin: 0 0 var(--chat-space-4); font-size: var(--chat-title-size); line-height: 1.4; }
+.chat-schedule dialog label { display: grid; gap: var(--chat-space-2); min-width: 0; margin-bottom: var(--chat-space-4); }
+.chat-schedule dialog input, .chat-schedule dialog select { display: block; box-sizing: border-box; min-width: 0; width: 100%; min-height: 44px; }
+.chat-schedule dialog p, .chat-schedule dialog label span { overflow-wrap: anywhere; }
+.chat-schedule dialog [data-resolved]:empty, .chat-schedule dialog [data-picker-error]:empty { display: none; }
+.chat-schedule-picker-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--chat-space-2); margin-top: var(--chat-space-4); }
+.chat-schedule-picker-actions .btn { min-height: 44px; }
 .chat-schedule [data-editor] textarea { width:100%; min-height:80px; }
 
 .chat-schedule-block { border: 1px solid var(--border); border-radius: 6px; padding: .5rem; margin-block: .5rem; }
@@ -84,3 +95,13 @@
 .chat-composer .chat-send:not(:disabled):hover { background: var(--accent); }
 .chat-composer .chat-stop { border-color: transparent; background: transparent; color: var(--fail-text); box-shadow: none; }
 .chat-composer .chat-stop:not(:disabled):hover { background: var(--fail-bg); }
+
+/* One rounded composer, chips above the growing input, tools below on narrow screens. */
+.chat-composer-row .chat-send { margin-left: auto; }
+.chat-composer .chat-send, .chat-composer .chat-stop { width: 34px; height: 34px; padding: 7px; }
+.attach-preview { display: flex; align-items: center; gap: 6px; min-width: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.attach-preview span { min-width: 0; overflow-wrap: anywhere; }
+.attach-preview small { display: block; color: var(--chat-muted); font-size: 11px; }
+.text-attachment-preview { max-width: min(800px, 90vw); max-height: 80dvh; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 14px; }
+.text-attachment-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60dvh; overflow: auto; }
+.text-attachment-preview::backdrop { background: #0008; }

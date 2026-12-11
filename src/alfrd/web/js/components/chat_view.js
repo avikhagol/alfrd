@@ -2,15 +2,11 @@ import { skeletonRows } from "../utils/startup.js";
 import { refreshHTML, refreshProtected, sourceHTML } from "../utils/refresh.js";
 import { mountPanelResize } from './panel_resize.js';
 // Chat section (#/chat/<session>?p=<project>): sessions, transcript, composer with @agent
-// autocomplete, task graph (graph_view.js, read-only), task detail with Cancel/Retry, decisions,
-// progress and usage against the request's budget. Lazy: loaded on the first visit.
-// Session snapshots follow the event stream; the shared transcript (transcript.js) and run components poll bounded
-// recorded output and durable mailbox messages. Slash commands
-// (/setup → chat_setup.js, /help, /new, /graph) run here. Full transcripts and artifacts load when opened.
+
 import { $, $$, esc, icon, keyLabel, loadCss, storage, routeHash, setRoute } from "../utils/dom.js";
 import { server } from "../data/server.js";
 import { taskMenuApi } from "./task_menu_api.js";
-// The closed inspector owns no graph work or optional panel requests.
+
 function mountGraph(el, options) {
   let graph = null, pending = null, model = null, selected = null;
   return {
@@ -51,7 +47,7 @@ server.onAuthRequired(clearViews);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) { for (const e of snapshots.cache.values()) snapshots.invalidate(e.project, e.sid); activeView?.refresh(); }
 });
-// Module-level handlers are shared by cached views and retain no menu nodes.
+
 document.addEventListener("click", (event) => {
   for (const menu of document.querySelectorAll(".chat-session-menu[open]")) {
     if (!menu.contains(event.target)) menu.open = false;
@@ -73,7 +69,7 @@ document.addEventListener("keydown", (event) => {
   if (menus.length) { event.preventDefault(); event.stopPropagation(); }
 }, true);
 export function leave() { return activeView?.suspend(); }
-// Navigation can attach an already-mounted destination before the batched shell paint.
+
 export function restore(el, ctx) {
   const p = ctx.activeProject(), sid = ctx.state.chatSession || (storage.get("ui:chat.session", {}) || {})[p] || "";
   if (!views.entries.has(JSON.stringify([p, sid]))) return false;
@@ -119,7 +115,7 @@ const S = { renaming: null, project: null, sessions: null, sessionsError: null, 
   error: null, loading: false, checking: null, task: null, open: new Map(), sendError: "", gen: 0, keys: {}, notes: [] };
 let scope = createRequestScope();
 let inspectorTabs = createInspectorTabs();
-let insp = null; // the inspector shell (inspector.js): closed unless the user opened it
+let insp = null;
 let goals = null, goalsLoading = null;
 function drawGoals(options) {
   if (goals) return goals.update(options);
@@ -131,7 +127,7 @@ function drawGoals(options) {
 let host = null, graph = null, ctxRef = null, refreshTimer = 0, slowTimer = 0, clock = 0, lastLoaded = 0, composer = null, draft = null, act = null, full = null;
 const base = (p) => `/api/studio/projects/${encodeURIComponent(p)}/chat`;
 const SESSION_KEY = "ui:chat.session";
-const COLLAPSE_KEY = "ui:chat.sessionsCollapsed"; // the chat list folded to a rail (wide screens; per browser)
+const COLLAPSE_KEY = "ui:chat.sessionsCollapsed";
 const wide = () => window.innerWidth > 900 && (!host || ($(".chat", host)?.clientWidth || host.clientWidth) >= 572);
 let panelResizers = [], layoutObserver;
 let needsOnly = false, sessionSheet = null, inspectorSheet = null;
@@ -198,7 +194,7 @@ function render(el, ctx) {
   ctxRef = ctx;
   if (ctx.state.mode !== "server") { host = null; el.innerHTML = `<div class="empty chat-empty"><h2>Chat</h2><p role="status">Chat needs <code>alfrd serve</code>: agents run on the server.</p></div>`; delete el.dataset.chat; return; }
   const p = ctx.activeProject();
-  if (!p) return; // app.js asks for a project
+  if (!p) return;
   if (el.dataset.chat !== p && mount(el, ctx, p) === false) { ctx.state.selectedProject=S.project; return; }
   host = el;
   const wanted = ctx.state.chatSession || (storage.get(SESSION_KEY, {}) || {})[p] || null;
@@ -213,7 +209,7 @@ function render(el, ctx) {
     drawCheckStatus();
   }, 1000);
   if (!slowTimer) slowTimer = setInterval(() => {
-    // Idle checks intentionally write no event. Refresh their timestamps even with a live stream.
+
     if (host?.isConnected && S.sid && (Date.now() - lastLoaded >= 60000 || (!liveFlowing(ctxRef) && hasActivity(S.data)))) loadSession();
   }, 15000);
 }
@@ -275,7 +271,7 @@ function mount(el, ctx, p) {
       <header class="chat-head" id="chat-head"></header>
       <div id="chat-run" class="chat-run" role="group" aria-label="Current run" hidden></div>
       <p class="sr-only" id="chat-check-feedback" role="status" aria-live="polite" aria-atomic="true"></p>
-      <div class="chat-log" id="chat-log" tabindex="0" aria-label="Messages"></div>
+      <div class="chat-transcript-frame"><div class="chat-log" id="chat-log" tabindex="0" aria-label="Messages"></div><div class="chat-jump-slot" id="chat-jump"></div></div>
       <p class="chat-stop-status muted small" role="status"></p>
       ${composerHtml("chat", { attachments: true })}
     </section>
@@ -287,7 +283,7 @@ function mount(el, ctx, p) {
       <section class="chat-graph-card" aria-labelledby="chat-graph-h"><h3 id="chat-graph-h"><span class="grow">Task graph</span><button type="button" class="icon-btn sm" id="chat-graph-full" data-chat="graph-full" aria-label="Task graph full screen" aria-keyshortcuts="F" title="Full screen (F)">${icon("expand")}</button></h3><div id="chat-graph"></div></section>
       <section id="chat-task" aria-live="polite" hidden></section>
     </div></aside></div>`;
-  // Register before the overlay sheet so Files gets the first chance at Escape.
+
   $("#chat-inspector", el).addEventListener("keydown", onFilesKeydown);
   $("#chat-run", el).addEventListener("click", (event) => {
     if (!event.target.closest("[data-chat=run-needs]")) return;
@@ -299,7 +295,7 @@ function mount(el, ctx, p) {
   });
   graph = mountGraph($("#chat-graph", el), { onMail: (request, id) => { closeInspector(); act?.jumpMail(request, id); }, taskMenu: graphTaskMenu(), groups: true, label: "Task graph", empty: "Tasks appear here when the orchestrator plans a request.",
     onSelect: (row) => { S.task = row; drawTask(ctxRef); }, onOpen: (row) => { S.task = row; drawTask(ctxRef); $("#chat-task", host)?.focus(); } });
-  act = mountTranscript($("#chat-log", el), { project: () => S.project, sid: () => S.sid, busy: () => hasActivity(S.data), agentName, state: () => S.data, error: () => S.error, messageHtml, viewGraph: (request) => openGraphFull({ request }), onReply: () => loadSession(), notes: () => S.notes.filter((n) => n.sid === S.sid && n.project === S.project),
+  act = mountTranscript($("#chat-log", el), { jumpHost: $("#chat-jump", el), project: () => S.project, sid: () => S.sid, busy: () => hasActivity(S.data), agentName, state: () => S.data, error: () => S.error, messageHtml, viewGraph: (request) => openGraphFull({ request }), onReply: () => loadSession(), notes: () => S.notes.filter((n) => n.sid === S.sid && n.project === S.project),
     select: (row) => { S.task = row; S.keys.task = null; drawTask(ctxRef); openInspector(); $("#chat-task", host)?.focus(); },
     inspect: openInspector,
     openLog: (rel, meta) => openLog(ctxRef, S.project, rel, meta), cancel: (row, b) => taskAction("cancel", row, b) });
@@ -329,8 +325,6 @@ function mount(el, ctx, p) {
   loadSettings();
 }
 
-// --- loading ----------------------------------------------------------------------
-
 async function loadSessions(refresh = true) {
   const p = S.project;
   if (suspended || destroyed) { if (refresh) chatProjects.invalidate(p); return; }
@@ -357,10 +351,9 @@ async function loadSession(force = true) {
   try {
     const data = await snapshots.load(p, sid, "", { force });
     if (!data || suspended || destroyed) return false;
-    if (gen !== S.gen || p !== S.project || sid !== S.sid) return false; // a newer request or another session won
+    if (gen !== S.gen || p !== S.project || sid !== S.sid) return false;
     if (!S.revisionReset && staleState(S.data, data)) { S.loading = false; return false; }
-    // A heartbeat can return a full identical snapshot (older servers, forced refresh).
-    // Do not enter renderers or kick activity subscriptions when nothing changed.
+
     if (!S.error && !S.revisionReset && S.data && JSON.stringify(S.data) === JSON.stringify(data)) {
       lastLoaded = Date.now(); S.loading = false; return true;
     }
@@ -389,8 +382,6 @@ function openSession(sid, { replace = false } = {}) {
   act?.reset();
   if (sid) loadSession(false);
 }
-
-// --- drawing ---------------------------------------------------------------------
 
 const changed = (name, value) => { const k = JSON.stringify(value); if (S.keys[name] === k) return false; S.keys[name] = k; return true; };
 const agents = () => S.data?.settings?.agents || S.settings?.agents || {};
@@ -437,9 +428,10 @@ function draw(ctx) {
   drawHead(ctx);
   drawRun();
   const scopeButton = $('[data-chat="request-scope"]', host);
-  scopeButton.textContent = `Request scope · ${scope.label(S.data)} ▾`;
-  scopeButton.setAttribute("aria-label", `Request scope: ${scope.label(S.data)}. Filters Graph, Files and Goals.`);
-  scopeButton.disabled = !S.data?.requests?.length;
+  const scopeText = `Request scope · ${scope.label(S.data)} ▾`, scopeLabel = `Request scope: ${scope.label(S.data)}. Filters Graph, Files and Goals.`;
+  if (scopeButton.textContent !== scopeText) scopeButton.textContent = scopeText;
+  if (scopeButton.getAttribute("aria-label") !== scopeLabel) scopeButton.setAttribute("aria-label", scopeLabel);
+  if (scopeButton.disabled !== !S.data?.requests?.length) scopeButton.disabled = !S.data?.requests?.length;
   drawLog();
   if (full?.host.isConnected) full.g.update({ ...graphModel(S.data?.graph, agents(), scope.request(S.data), S.data?.requests), stream: S.sid, scope: `${S.sid}:${scope.request(S.data) || "all"}` }, S.task);
   draft?.select(S.project, S.sid);
@@ -471,9 +463,10 @@ function drawInspector(ctx) {
   drawProgress(ctx);
   drawDecisions();
   const request = scope.request(S.data);
-  $("#chat-insp-panel", host).dataset.request = request || "all";
-  $("#chat-insp-panel", host).hidden = inspectorTabs.active() === "graph";
-  $(".chat-graph-card", host).hidden = inspectorTabs.active() !== "graph";
+  const panel = $("#chat-insp-panel", host), graphCard = $(".chat-graph-card", host), graphHidden = inspectorTabs.active() !== "graph";
+  if (panel.dataset.request !== (request || "all")) panel.dataset.request = request || "all";
+  if (panel.hidden !== !graphHidden) panel.hidden = !graphHidden;
+  if (graphCard.hidden !== graphHidden) graphCard.hidden = graphHidden;
   const model = { ...graphModel(S.data?.graph, agents(), request, S.data?.requests), stream: S.sid, scope: `${S.sid}:${request || "all"}` };
   if (inspectorTabs.active() === "graph") graph?.update(model, S.data ? S.task : null);
   if (full?.host.isConnected) full.g.update(model, S.task); else full = null;
@@ -484,18 +477,20 @@ function drawInspector(ctx) {
 
 function drawSessions() {
   const box = $("#chat-list", host);
-  box.setAttribute?.("aria-busy", String(!S.sessions && !S.sessionsError));
-  // a refresh while a name is being edited keeps the input (and what was typed) as it is
+  const busy = String(!S.sessions && !S.sessionsError);
+  if (box.getAttribute("aria-busy") !== busy) box.setAttribute("aria-busy", busy);
+
   if (S.renaming && box.querySelector(`[data-rename="${CSS.escape(S.renaming)}"]`) && S.sessions?.some((x) => x.id === S.renaming)) return;
   if (!changed("sessions", [S.sessions, S.sessionsError, S.sid, S.renaming, needsOnly, S.sessionQuery])) return;
   if (S.sessionsError) { box.innerHTML = `<li class="callout fail small" role="alert">${esc(S.sessionsError)} <button type="button" class="btn sm" data-chat="reload">Retry</button></li>`; return; }
   if (!S.sessions) { box.innerHTML = `<li>${skeletonRows("sessions")}</li>`; return; }
-  const name = ctxRef.projectName?.(S.project) || S.project; // the identifier is not for people
+  const name = ctxRef.projectName?.(S.project) || S.project;
   if (!S.sessions.length) { box.innerHTML = `<li class="muted small">No conversations in ${esc(name)}. <button type="button" class="btn sm" data-chat="new">New session</button><button type="button" class="btn sm" data-chat="setup">Setup</button></li>`; return; }
   const query = S.sessionQuery || "";
   const sessions = typeof filterSessions === "function" ? filterSessions(S.sessions, query, needsOnly) : S.sessions;
   const count = $("#chat-session-count", host);
-  if (count) count.textContent = `${sessions.length} of ${S.sessions.length} sessions${S.sessions.some((s) => activeSession(s)) ? "" : ` · No active chats in ${name}`}`;
+  const countText = `${sessions.length} of ${S.sessions.length} sessions${S.sessions.some((s) => activeSession(s)) ? "" : ` · No active chats in ${name}`}`;
+  if (count && count.textContent !== countText) count.textContent = countText;
   const hiddenCurrent = S.sid && !sessions.some((s) => s.id === S.sid);
   const explanation = hiddenCurrent ? `<li class="muted small">Current conversation is outside the current filter. <button type="button" class="btn sm" data-chat="clear-filters">Clear filters</button></li>` : "";
   paintSessionList(box, explanation + (sessions.map((s) => s.id === S.renaming ? `<li class="chat-session-item"><form class="chat-rename" data-rename="${esc(s.id)}">
@@ -507,9 +502,9 @@ function drawSessions() {
 }
 
 // --- session list: rename, delete, fold ----------------------------------------
-
 function startRename(sid) { S.renaming = sid; S.keys.sessions = null; drawSessions(); }
 function endRename(focusSid) {
+  if (document.activeElement?.closest?.(".chat-rename")) document.activeElement.blur();
   S.renaming = null; S.keys.sessions = null; drawSessions();
   if (focusSid) $(`.chat-session[data-sid="${CSS.escape(focusSid)}"]`, host)?.focus();
 }
@@ -567,7 +562,7 @@ function drawHead(ctx) {
   const s = S.sessions?.find((x) => x.id === S.sid);
   if ($("#chat-head", host).dataset.sid === (S.sid || "") && refreshProtected($("#chat-head", host))) { drawCheckStatus(); return; }
   const titleInput = $("#chat-title-input", host);
-  // Live metadata updates must not replace an in-progress title draft or its cursor.
+
   if (titleInput?.dataset.sid === S.sid && (document.activeElement === titleInput || titleInput.dataset.saving)) { drawCheckStatus(); return; }
   if (!changed("head", [s?.title, s?.active_requests, S.sid, live, S.settingsError, S.data?.plan?.runner_alive, S.data?.plan?.status])) { drawCheckStatus(); return; }
   const focused = $("#chat-head", host).contains(document.activeElement) ? document.activeElement.dataset.chat : null;
@@ -606,8 +601,9 @@ function drawHead(ctx) {
 function drawCheckStatus() {
   const tick = $('[data-chat="check"]', host);
   if (tick && !tick.disabled) {
-    tick.title = checkStatus(S.data?.check);
-    tick.setAttribute("aria-label", tick.title);
+    const label = checkStatus(S.data?.check);
+    if (tick.title !== label) tick.title = label;
+    if (tick.getAttribute("aria-label") !== label) tick.setAttribute("aria-label", label);
   }
 }
 
@@ -646,13 +642,11 @@ function messageHtml(original) {
   return sharedMessageHtml(original, { agentName, orchestrator: orchestrator(), agents: agents() }).replace("</article>", `${controls}</article>`);
 }
 
-// Inspector artifacts remain caller-owned; the thread uses the shared message renderer.
 const artifactItem = (ref) => {
   const [path, sha] = String(ref).split("@");
   return `<li><span class="mono small" title="${esc(ref)}">${esc(path)}</span> <span class="muted small mono">${esc((sha || "").slice(0, 8))}</span> <button type="button" class="btn sm" data-artifact="${esc(ref)}" aria-label="View ${esc(path)}">View</button></li>`;
 };
 
-// Frozen outputs: the path ALFRD checks now, and where it was before an agent moved it (newest first).
 function outputsHtml(outputs) {
   if (!outputs.length) return "";
   const earlier = (o) => {
@@ -677,7 +671,8 @@ function transcriptHtml(row) {
 
 function drawLog() {
   const box = $("#chat-log", host);
-  box.setAttribute("aria-busy", String(Boolean(!S.sessions && !S.sessionsError || S.sid && !S.data && !S.error)));
+  const busy = String(Boolean(!S.sessions && !S.sessionsError || S.sid && !S.data && !S.error));
+  if (box.getAttribute("aria-busy") !== busy) box.setAttribute("aria-busy", busy);
   if (S.data) { act?.update(S.data, S.notes.filter((n) => n.sid === S.sid && n.project === S.project)); conversationStarter(box); return; }
   if (!S.sessions && !S.sessionsError || S.sid && !S.data && !S.error) { sourceHTML(box, skeletonRows("messages")); return; }
   if (!S.sid) sourceHTML(box, `<div class="empty"><p>Start a session with <b>New</b>, then ask for something.</p></div>`);
@@ -718,9 +713,6 @@ const meter = (label, value, max, ratio, shown, limit, tone) => `<div class="cha
   <meter min="0" max="${max || 1}" value="${max ? Math.min(value, max) : 0}" low="${(max || 1) * 0.6}" high="${(max || 1) * 0.8}" optimum="0" aria-label="${label} used: ${esc(shown)} of ${esc(limit)}"></meter>
   <span class="small tabular ${ratio >= 1 ? "fail-t" : ratio >= 0.8 ? "warn-t" : ""}">${esc(shown)} / ${esc(limit)}</span></div>`;
 
-// "Let orchestrator decide" (chat.delegate_decision): ASK is allowed; PRM, a repeated
-// blocker (it would only loop) or one the orchestrator already handed back.
-
 function drawDecisions() {
   const box = $("#chat-decisions", host);
   const list = S.data?.blockers || [];
@@ -728,7 +720,7 @@ function drawDecisions() {
   if (refreshProtected(box)) return;
   if (!changed("decisions", [list, done.map((d) => d.id)])) return;
   if (box.contains(document.activeElement) && list.some((d) => box.querySelector(`[data-decision="${CSS.escape(d.id)}"]`))) {
-    // Someone is answering: keep their input; only the list of pending ids decides a rebuild.
+
     if (JSON.stringify([...$$("[data-decision]", box)].map((f) => f.dataset.decision)) === JSON.stringify(list.filter((d) => d.needs === "user").map((d) => d.id))) return;
   }
   box.innerHTML = `<h3 id="chat-decisions-h">Blockers and decisions ${list.length ? `<span class="badge tone-warn"><span>${list.length}</span></span>` : ""}</h3>
@@ -779,8 +771,6 @@ function drawTask(ctx) {
     </div>${open ? transcriptHtml(t.row) : ""}`;
   refreshHTML(box, html);
 }
-
-// --- actions ---------------------------------------------------------------------
 
 async function toggleTranscript(row) {
   if (S.open.has(row)) { S.open.delete(row); ctxRef.update(); return; }
@@ -834,7 +824,7 @@ async function viewArtifact(ref) {
     const show = async () => {
       const el = $("#chat-art", root);
       el.textContent = text; $("#chat-art-more", root).hidden = eof;
-      // Render the verified artifact bytes, including any pages already loaded.
+
       if (markdown) {
         try { await renderViewer(viewer, fileObject(S.project, info.path, { text, mime: "text/markdown", openTextLink }), el); }
         catch (error) { el.textContent = text; ctx.toast(error.message, "warn"); }
@@ -869,10 +859,10 @@ async function newSession() {
   } catch (error) { ctxRef.toast(`New session: ${error.message}`, "fail"); }
 }
 
-const bound = new WeakSet(); // the view element outlives mounts (project switches): delegate on it only once
+const bound = new WeakSet();
 
 function bind(el) {
-  // The composer's own elements are new on every mount, so it is bound every time.
+
   draft = mountComposerDraft(el, "chat", { settings: () => S.data?.settings || S.settings, createSession: newSession, blocked: () => !!S.settingsError, onError: (m) => { S.sendError = m; $("#chat-send-error", el).textContent = m; } });
   composer = bindComposer(el, "chat", { agents, orchestrator, send, stopState: stop.state, onStop: stop.stop, onCommand: command, onError: (m) => { S.sendError = m; draw(ctxRef); }, onDraft: (text) => { draft.edit(text); if (S.sendError) { S.sendError = ""; $("#chat-send-error", host).textContent = ""; } } });
   if (bound.has(el)) return;
@@ -914,13 +904,13 @@ function bind(el) {
       const menu = b.closest("details"), trigger = menu.querySelector("summary");
       menu.open = false;
       trigger.focus();
-      // Bind to the mounted chat project, not a later global project selection.
+
       let modalRoot;
       const close = ctxRef.modal(`<header class="modal-h"><h2 id="skills-modal-title">Skills Explorer</h2><button type="button" class="icon-btn" data-close aria-label="Close Skills Explorer">${icon("close")}</button></header><div class="modal-b" data-skills-body></div>`, (root) => {
         modalRoot = root;
         root.setAttribute("aria-labelledby", "skills-modal-title");
         root.addEventListener("beforeclose", (event) => {
-          // Live header redraws can replace the original overflow trigger.
+
           if (!trigger.isConnected) root.parentElement.returnFocus = $(".chat-session-menu summary", host);
           queueMicrotask(() => { if (!event.defaultPrevented) closeSkills = null; });
         });
@@ -1004,9 +994,6 @@ async function taskAction(action, row, button) {
   } catch (error) { ctxRef.toast(`${action === "cancel" ? "Cancel" : "Retry"}: ${error.message}`, "fail"); button.disabled = false; }
 }
 
-// --- slash commands, setup, full-screen graph --------------------------------------------
-
-/** A local ALFRD note in the transcript (not sent, not stored: gone on reload). */
 function note(text) {
   S.notes.push({ id: `local:${Date.now()}:${S.notes.length}`, sid: S.sid, project: S.project, role: "system", text, at: new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19) });
   S.keys.log = null; draw(ctxRef);
@@ -1035,7 +1022,7 @@ async function openSetup() {
 
 function openGraphFull({ fromComposer = false, request = null } = {}) {
   if (request) { scope.select(request); draw(ctxRef); }
-  if (!fromComposer) $("#chat-graph-full", host)?.focus(); // Esc returns here
+  if (!fromComposer) $("#chat-graph-full", host)?.focus();
   ctxRef.modal(`<header class="modal-h"><h2 id="chat-gfull-h">${icon("graph")} Task graph</h2><span class="muted small">Arrows pick a task, Enter opens it · 0 fits</span><span class="grow"></span><button class="icon-btn" data-close aria-label="Close full screen">${icon("close")}</button></header>
     <div class="modal-b chat-gfull"><div id="chat-gfull"></div></div>`, (root, close) => {
     root.setAttribute("aria-labelledby", "chat-gfull-h");

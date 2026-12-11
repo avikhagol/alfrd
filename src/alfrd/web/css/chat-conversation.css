@@ -57,3 +57,12 @@
 :is(.chat, .chat-dock) .chat-copy-status:empty { display: none; }
 :is(.chat, .chat-dock) .chat-table-wrap { overflow-x: auto; max-width: 100%; margin: 8px 0; }
 :is(.chat, .chat-dock) .chat-markdown th { color: var(--chat-muted); font-weight: 600; }
+
+/* Keep the jump control outside the scrolling text, with a stable reserved lane.
+   Reserving it even while hidden avoids resizing the reader's viewport on scroll. */
+:is(.chat, .chat-dock) .chat-transcript-frame { --chat-jump-size: 38px; flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+:is(.chat, .chat-dock) .chat-jump-slot { flex: 0 0 calc(var(--chat-jump-size) + 2 * var(--chat-space-3)); display: flex; justify-content: center; align-items: center; }
+:is(.chat, .chat-dock) .chat-jump-slot .chat-new-activity { position: static; }
+@media (pointer: coarse), (max-width: 640px) {
+  :is(.chat, .chat-dock) .chat-transcript-frame { --chat-jump-size: 44px; }
+}
