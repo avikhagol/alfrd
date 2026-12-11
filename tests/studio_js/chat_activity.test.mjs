@@ -9,6 +9,7 @@ class El {
     return this.selectors.get(selector);
   }
   append(el) { this.children.push(el); }
+  insertBefore(el, before) { const old = this.children.indexOf(el); if (old >= 0) this.children.splice(old, 1); const i = this.children.indexOf(before); this.children.splice(i < 0 ? this.children.length : i, 0, el); }
   remove() {}
   addEventListener() {}
   setAttribute() {}
@@ -18,7 +19,7 @@ class El {
 }
 globalThis.document = { hidden: false, activeElement: null, createElement: () => new El(), addEventListener() {}, removeEventListener() {} };
 globalThis.window = { getSelection: () => "" };
-const { mountActivity } = await import("../../src/alfrd/web/js/components/chat_activity.js");
+const { mountActivity, activitySummary, recordedStep } = await import("../../src/alfrd/web/js/components/chat_activity.js");
 
 function fixture(tasks) {
   let state = { requests: [{ id: "r", status: "done" }], tasks };
@@ -145,4 +146,42 @@ test("U5 cost-cap and task warnings remain outside closed Usage and Details", ()
     f.setState({requests: [{id: "r", status: "done", usage: {total_cost_usd: 10}, bounds: {max_cost_usd: 10}}], tasks: []}); f.api.kick();
     assert.match(f.box.querySelector("[data-run-warning]").textContent, /Cost cap reached/);
   } finally {f.api.stop();}
+});
+
+
+test("activity ledger keeps disclosures and step nodes through unchanged and changed polls", () => {
+  const t = task("a", ["a1"]); t.logs[0].display_tail = ["Created a file gas.py", "Read a file raw.png"];
+  const f = fixture([t]);
+  try {
+    const run = f.box.querySelector(".chat-details"), row = run.querySelector(".chat-run-rows").children[0];
+    const output = row.querySelector(".chat-output"), steps = row.querySelector(".chat-recorded-steps");
+    run.open = false; output.open = true; steps.children[0].open = true;
+    const first = steps.children[0];
+    for (let i = 0; i < 3; i++) f.api.kick();
+    assert.equal(run.open, false); assert.equal(output.open, true);
+    assert.equal(steps.children[0], first); assert.equal(first.open, true);
+    assert.equal(steps.children.length, 2);
+    t.logs[0].display_tail.push("Validate results"); f.api.kick();
+    assert.equal(steps.children[0], first); assert.equal(first.open, true);
+    assert.equal(steps.children.length, 3); assert.equal(run.open, false);
+    t.logs[0].display_tail.splice(1, 0, "New intermediate step"); f.api.kick();
+    assert.match(steps.children[1].innerHTML, /New intermediate step/);
+    assert.equal(steps.children[0], first); assert.equal(first.open, true);
+    assert.match(steps.children[2].innerHTML, /<img /);
+  } finally { f.api.stop(); }
+});
+
+test("activity counts preserve coverage and do not invent other-tool totals", () => {
+  const count = (value, coverage = "complete") => ({value, coverage});
+  assert.equal(activitySummary({counts: {tool_calls: count(43), shell: count(23), file_read: count(10)}}), "23 commands · 10 file reads · 10 other tools");
+  assert.match(activitySummary({counts: {tool_calls: count(43, "partial"), shell: count(23), file_read: count(10)}}), /At least 43 total tools/);
+  assert.equal(activitySummary(), "Not reported commands · Not reported file reads · Not reported total tools");
+  assert.doesNotMatch(activitySummary({counts: {tool_calls: count(2), shell: count(3), file_read: count(1)}}), /other tools/);
+});
+
+test("recorded file labels escape markup and image previews stay project-local", () => {
+  assert.equal(recordedStep("Created a file gas.py", "p").html, "Created a file <strong>gas.py</strong>");
+  assert.match(recordedStep("Read a file plots/raw.png", "p").image, /path=plots%2Fraw.png&raw=1/);
+  for (const path of ["https://example.com/x.png", "../x.png", "/tmp/x.png", "x.svg"]) assert.equal(recordedStep(`Read a file ${path}`, "p").image, "");
+  assert.doesNotMatch(recordedStep('Edited a file <script>x</script>', "p").html, /<script>/);
 });

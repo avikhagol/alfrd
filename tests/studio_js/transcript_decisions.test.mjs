@@ -59,11 +59,11 @@ test("older requests read mail only once Details is opened", () => {
 test("exactly one Details disclosure per request; the permission hash and CSRF path are untouched", async () => {
   const dir = new URL("../../src/alfrd/web/js/components/", import.meta.url);
   const src = Object.fromEntries(await Promise.all(["chat_activity", "chat_mailbox", "chat_conversation"].map(async (f) => [f, await readFile(new URL(`${f}.js`, dir), "utf8")])));
-  const opens = Object.values(src).join("\n").match(/<details class="chat-details"><summary>Details<\/summary>/g) || [];
+  const opens = Object.values(src).join("\n").match(/<details class="chat-details"><summary data-activity-summary>Recorded activity<\/summary>/g) || [];
   assert.equal(opens.length, 1, "one request Details template; output, raw, Usage and team disclosures are distinct");
-  assert.match(src.chat_activity, /data-team-mailbox><\/section><details class="chat-details"><summary>Details<\/summary>[^`]*data-raw-protocol/, "team host precedes Details; attempts and raw protocol stay inside it");
+  assert.match(src.chat_activity, /data-team-mailbox><\/section><details class="chat-details"><summary data-activity-summary>Recorded activity<\/summary>[^`]*data-raw-protocol/, "team host precedes Details; attempts and raw protocol stay inside it");
   assert.match(src.chat_activity, /chat-run-rows/);
-  assert.match(src.chat_activity, /<details class="chat-output"><summary>Recorded output<\/summary>/);
+  assert.match(src.chat_activity, /<details class="chat-output"><summary><span data-output-title><\/span><\/summary>/);
   assert.match(src.chat_activity, /<details class="chat-raw"><summary>Raw protocol<\/summary>/);
   assert.match(src.chat_mailbox, /<details class="chat-team"><summary data-team-title>Team messages<\/summary>/);
   assert.match(src.chat_mailbox, /action_hash: approval \? original\.payload\.action_hash : null/);

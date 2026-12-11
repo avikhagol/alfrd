@@ -161,6 +161,7 @@ test("dock host integration: sessions, permission continuity, Stop and responsiv
     assert.equal(await page.locator("#chat-rename-input").inputValue(),"Keep failed edit");
     await page.locator("#chat-rename-input").press("Escape");
     await page.evaluate(()=>{window.fixture.tasks[1].result={summary:"Ready",artifacts:["review.txt@abc123"]};window.dispatchEvent(new CustomEvent("alfrd-events",{detail:{project:"p",events:[{plan:"chat-s"}]}}));});
+    await page.locator('.chat-task-context > summary').filter({ hasText: "Audit conversation layout" }).click();
     await page.getByRole("button",{name:"Audit conversation layout",exact:true}).click();
     await page.locator('#chat-task [data-artifact="review.txt@abc123"]').waitFor();
   });

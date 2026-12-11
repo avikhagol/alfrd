@@ -1,7 +1,7 @@
 import { sourceHTML } from "../utils/refresh.js";
 import { taskIslands, islandKey, islandProgress, isTask, outputUnits, ownerSlot } from "../data/chat_islands.js";
 import { statusIcon } from "./status_icons.js";
-import { quietCounts, usageUnits, usageCountsHtml } from "./usage_counts.js";
+import { quietCounts, usageUnits, usageCountsHtml, countText } from "./usage_counts.js";
 import { currentSteps } from "../data/chat_steps.js";
 import { stepsHtml } from "./chat_steps.js";
 import { $, esc, icon, storage } from "../utils/dom.js";
@@ -10,6 +10,8 @@ import { activityKey, activityLabel, activityRows, costWarnings, duration, money
 
 const setText = (el, value) => { if (el.textContent !== String(value)) el.textContent = String(value); };
 
+const setHidden = (el, value) => { if (el.hidden !== value) el.hidden = value; };
+
 const PURIFY = { USE_PROFILES: { html: true }, FORBID_TAGS: ["style"], FORBID_ATTR: ["style", "id", "name"] };
 const purify = await import("../vendor/purify.es.mjs").then((m) => m.default, () => null);
 
@@ -17,6 +19,26 @@ const purify = await import("../vendor/purify.es.mjs").then((m) => m.default, ()
 export function sanitizeHtml(html, p = purify) {
   if (p?.isSupported) return p.sanitize(String(html), PURIFY);
   return esc(String(html));
+}
+
+// Unknown counters must not become zero; derive other tools only from complete totals.
+export function activitySummary(telemetry) {
+  const c = telemetry?.counts || {};
+  const parts = [["shell", "commands"], ["file_read", "file reads"]].map(([k, label]) => `${countText(c[k])} ${label}`);
+  const complete = ["tool_calls", "shell", "file_read"].every((k) => c[k]?.coverage === "complete" && Number.isSafeInteger(c[k].value) && c[k].value >= 0);
+  parts.push(complete && c.tool_calls.value >= c.shell.value + c.file_read.value
+    ? `${c.tool_calls.value - c.shell.value - c.file_read.value} other tools` : `${countText(c.tool_calls)} total tools`);
+  return parts.join(" · ");
+}
+
+// Style explicit public file actions, never arbitrary prose or remote URLs as images.
+export function recordedStep(text, project) {
+  text = String(text);
+  const match = text.match(/^(Created a file|Edited a file|Read a file|Read file|Wrote file|Updated file)\s+(.+)$/i);
+  const file = match?.[2].trim().replace(/^`|`$/g, "");
+  const localImage = file && !/^(?:[a-z]+:|[/\\])|(?:^|[/\\])\.\.(?:[/\\]|$)/i.test(file) && /\.(?:png|jpe?g|gif|webp|avif)$/i.test(file);
+  return { title: text, html: match ? `${esc(match[1])} <strong>${esc(file)}</strong>` : esc(text),
+    image: localImage ? `/api/studio/projects/${encodeURIComponent(project)}/file?${new URLSearchParams({ path: file, raw: "1" })}` : "" };
 }
 
 // One request's activity line and its single Details disclosure: the line says where the run is;
@@ -36,7 +58,7 @@ export function mountActivity(box, o) {
     const active = ["planning", "running", "summarizing", "needs_decision"].includes(req?.status);
     if (!run) {
       box.hidden = false;
-      box.innerHTML = `<button type="button" class="btn sm link chat-run-head" aria-controls="chat-inspector" title="Open run inspector"></button><span class="small warn-t" role="status" data-run-warning></span><span class="small" data-current-steps></span><section class="chat-decisions" data-decisions></section><details data-usage><summary>Usage</summary><button type="button" class="btn sm link" data-usage-refresh>Refresh usage</button><div data-usage-counts></div></details><section data-team-mailbox></section><details class="chat-details"><summary>Details</summary><p class="muted small" data-notice role="status"></p><div data-task-progress></div><div class="chat-run-rows"><div class="chat-islands"></div><section class="chat-orchestrator-steps" aria-label="Orchestrator steps"></section></div><section data-raw-protocol></section><button type="button" class="btn sm link" data-run-graph>View graph</button></details>`;
+      box.innerHTML = `<button type="button" class="btn sm link chat-run-head" aria-controls="chat-inspector" title="Open run inspector"></button><span class="small warn-t" role="status" data-run-warning></span><span class="small" data-current-steps></span><section class="chat-decisions" data-decisions></section><details data-usage><summary>Usage</summary><button type="button" class="btn sm link" data-usage-refresh>Refresh usage</button><div data-usage-counts></div></details><section data-team-mailbox></section><details class="chat-details"><summary data-activity-summary>Recorded activity</summary><p class="muted small" data-notice role="status"></p><div data-task-progress></div><div class="chat-run-rows"><div class="chat-islands"></div><section class="chat-orchestrator-steps" aria-label="Orchestrator steps"></section></div><section data-raw-protocol></section><button type="button" class="btn sm link" data-run-graph>View graph</button></details>`;
       run = $(".chat-details", box); usage = $("[data-usage]", box);
       usage.open = storage.get(pref("usage", rid()), false);
       usage.addEventListener("toggle", () => { storage.set(pref("usage", rid()), usage.open); draw(); subscription?.kick(); });
@@ -53,6 +75,7 @@ export function mountActivity(box, o) {
     setText(header, !req ? "" : [req?.status ? label : "", p && Array.isArray(state().tasks) ? (progress.total ? `${progress.done}/${progress.total} tasks complete` : "Planning tasks…") : "",
       Number.isFinite(started) && Number.isFinite(ended) ? duration(Math.max(0, Math.round((ended - started) / 1000))) : "",
       (req?.usage?.total_cost_usd == null ? `Cost: ${req?.usage?.cost_reason || "Not reported by agent"}` : money(req.usage.total_cost_usd)), quietCounts(snapshot.telemetry?.requests?.[rid()] || req?.telemetry)].filter((s) => s && s !== "—").join(" · "));
+    setText($("[data-activity-summary]", run), activitySummary(snapshot.telemetry?.requests?.[rid()] || req?.telemetry));
     const warned = costWarnings(state(), rid());
     setText($("[data-run-warning]", box), [p?.costRatio >= 0.8 ? `${p.costRatio >= 1 ? "Cost cap reached" : "Approaching cost cap"}: ${money(req?.usage?.total_cost_usd)} / ${money(p.maxCost)}` : "",
       p?.timeRatio >= 0.8 ? `${p.timeRatio >= 1 ? "Time limit reached" : "Approaching time limit"}: ${duration(p.seconds)} / ${duration(p.maxSeconds)}` : "",
@@ -74,15 +97,17 @@ export function mountActivity(box, o) {
       let island = islands.get(key);
       if (!island) {
         const el = document.createElement("article"); el.className = "chat-task-island";
-        el.innerHTML = `<header><span class="chat-island-avatar" aria-hidden="true"></span><div><button type="button" class="btn sm link" data-task-title></button><div data-owner></div></div><span data-task-status></span></header><div class="chat-island-step"></div><p data-dependencies></p><p class="chat-island-metrics" aria-live="off"></p><p data-task-error></p><div class="chat-island-attempts"></div>`;
+        el.innerHTML = `<details class="chat-task-context"><summary data-context-title></summary><header><span class="chat-island-avatar" aria-hidden="true"></span><div><button type="button" class="btn sm link" data-task-title></button><div data-owner></div></div><span data-task-status></span></header><div class="chat-island-step"></div><p data-dependencies></p><p class="chat-island-metrics" aria-live="off"></p></details><p data-task-error></p><div class="chat-island-attempts"></div>`;
         $(".chat-islands", body).append(el);
         island = { el }; islands.set(key, island);
         $("[data-task-title]", el).onclick = () => o.select?.(island.task.row);
       }
       island.task = task;
       const el = island.el, owner = task.owner || "Unknown owner";
+      setText($("[data-context-title]", el), task.task?.title || task.title || task.row);
       setText($("[data-task-title]", el), task.task?.title || task.title || task.row);
-      $(".chat-island-avatar", el).dataset.ownerSlot = ownerSlot(owner);
+      const avatar = $(".chat-island-avatar", el), slot = ownerSlot(owner);
+      if (avatar.dataset.ownerSlot !== slot) avatar.dataset.ownerSlot = slot;
       setText($(".chat-island-avatar", el), owner.replace(/^@/, "").slice(0, 2).toUpperCase());
       setText($("[data-owner]", el), [o.agentName?.(owner) || owner, `@${owner}`, task.role || task.task?.role, task.model || task.attempts.at(-1)?.model].filter(Boolean).join(" · "));
       const status = statusIcon(task.status, statusInfo(task.status).label), statusEl = $("[data-task-status]", el);
@@ -102,10 +127,9 @@ export function mountActivity(box, o) {
       let row = rows.get(key);
       if (!row) {
         const el = document.createElement("article"); el.className = "chat-run-row";
-        el.innerHTML = `<div class="row gap wrap"><button type="button" class="btn sm link grow chat-task-select"></button><span class="small" data-status></span><span class="small tabular" data-cost></span></div>
-          <details class="chat-output"><summary>Recorded output</summary><div class="row gap wrap small"><label>Tail <select class="input sm" aria-label="Output lines"><option>40</option><option>100</option><option>200</option><option>400</option></select> lines</label><button type="button" class="btn sm link" data-jump hidden>Jump to latest</button><button type="button" class="btn sm link" data-log>Open log</button><button type="button" class="btn sm link danger" data-cancel>Cancel</button></div><pre class="log chat-act-tail" tabindex="0"></pre><p class="muted small" data-tail-note></p><details class="chat-raw"><summary>Raw protocol</summary><pre class="log chat-pre" data-raw></pre></details></details>`;
+        el.innerHTML = `<details class="chat-output"><summary><span data-output-title></span></summary><div class="row gap wrap"><button type="button" class="btn sm link grow chat-task-select"></button><span class="small" data-status></span><span class="small tabular" data-cost></span></div><div class="chat-recorded-steps"></div><div class="row gap wrap small"><label>Tail <select class="input sm" aria-label="Output lines"><option>40</option><option>100</option><option>200</option><option>400</option></select> lines</label><button type="button" class="btn sm link" data-jump hidden>Jump to latest</button><button type="button" class="btn sm link" data-log>Open log</button><button type="button" class="btn sm link danger" data-cancel>Cancel</button></div><pre class="log chat-act-tail" tabindex="0"></pre><p class="muted small" data-tail-note></p><details class="chat-raw"><summary>Raw protocol</summary><pre class="log chat-pre" data-raw></pre></details></details>`;
         body.append(el); // Stage new attempt nodes before assigning their stable task host.
-        row = { el, pre: $(".chat-act-tail", el), data: r, output: $(".chat-output", el), lines: 40, follow: true };
+        row = { el, pre: $(".chat-act-tail", el), data: r, output: $(".chat-output", el), lines: 40, follow: true, steps: new Map() };
         rows.set(key, row);
         row.output.open = storage.get(pref("output", key), false);
         const raw = $(".chat-raw", el);
@@ -126,11 +150,12 @@ export function mountActivity(box, o) {
       const parent = isTask(r) ? $(".chat-island-attempts", islands.get(islandKey(r)).el) : $(".chat-orchestrator-steps", body);
       if (row.el.parentElement !== parent) parent.append(row.el);
       setText($(".chat-task-select", row.el), `${isTask(r) ? activityLabel(r) + " · Attempt " + (r.attempt || 1) : "Orchestrator · " + activityLabel(r)}${r.unit ? " · " + r.unit : ""}`);
+      setText($("[data-output-title]", row.el), `${activityLabel(r)} · Attempt ${r.attempt || 1}`);
       const info = statusInfo(r.status), status = `${icon(info.icon)} ${esc(info.label)}${r.seconds != null ? ` · ${duration(Math.round(r.seconds))}` : ""}`;
       const statusEl = $("[data-status]", row.el); if (statusEl.dataset.html !== status) { statusEl.dataset.html = status; statusEl.innerHTML = sanitizeHtml(status); }
       setText($("[data-cost]", row.el), r.cost_usd == null ? (r.cost_reason || "Not reported by agent") : money(r.cost_usd));
-      $("[data-log]", row.el).hidden = !r.log;
-      $("[data-cancel]", row.el).hidden = !["running", "retrying", "waiting", "queued"].includes(r.status);
+      setHidden($("[data-log]", row.el), !r.log);
+      setHidden($("[data-cancel]", row.el), !["running", "retrying", "waiting", "queued"].includes(r.status));
       // Compare the rendered fallback too: an empty tail must not rewrite the pane on every tick.
       const text = (Array.isArray(r.display_tail) ? r.display_tail.slice(-row.lines).join("\n") : "") || "No recorded output yet";
       const selection = window.getSelection?.();
@@ -140,7 +165,28 @@ export function mountActivity(box, o) {
         row.pre.scrollTop = row.follow ? row.pre.scrollHeight : top;
         $("[data-jump]", row.el).hidden = row.follow;
       } else if (row.pre.textContent !== text) $("[data-jump]", row.el).hidden = false;
-      row.pre.setAttribute("aria-label", `Recorded output of ${activityLabel(r)}`);
+      // Key each public line and occurrence, retaining disclosure nodes across polls.
+      const host = $(".chat-recorded-steps", row.el), seen = new Map(), keep = new Set();
+      for (const line of (Array.isArray(r.display_tail) ? r.display_tail.slice(-row.lines) : []).filter(Boolean)) {
+        const occurrence = seen.get(line) || 0; seen.set(line, occurrence + 1);
+        const stepKey = JSON.stringify([line, occurrence]); keep.add(stepKey);
+        if (!row.steps.has(stepKey)) {
+          const step = recordedStep(line, o.project()), el = document.createElement("details");
+          el.className = "chat-recorded-step";
+          el.innerHTML = `<summary><span>${step.html}</span>${step.image ? `<img src="${esc(step.image)}" alt="Preview of ${esc(step.title)}" loading="lazy">` : ""}</summary><p></p>`;
+          setText($("p", el), step.title);
+          row.steps.set(stepKey, el);
+        }
+      }
+      for (const [stepKey, el] of row.steps) if (!keep.has(stepKey)) { el.remove(); row.steps.delete(stepKey); }
+      let position = 0;
+      for (const stepKey of keep) {
+        const el = row.steps.get(stepKey);
+        if (host.children[position] !== el) host.insertBefore(el, host.children[position] || null);
+        position++;
+      }
+      const ariaLabel = `Recorded output of ${activityLabel(r)}`;
+      if (row.label !== ariaLabel) { row.pre.setAttribute("aria-label", ariaLabel); row.label = ariaLabel; }
       setText($("[data-tail-note]", row.el), r.tail_truncated ? `Showing the last ${row.lines} lines. Open log for more.` : "");
       if (!protectedTail) setText($("[data-raw]", row.el), Array.isArray(r.tail) ? r.tail.join("\n") : "");
     }

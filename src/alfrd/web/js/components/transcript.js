@@ -68,20 +68,21 @@ export function mountTranscript(box, o) {
   const atEnd = () => box.scrollHeight - box.scrollTop - box.clientHeight <= 24;
   const toEnd = () => {
     if (document.activeElement === newer) { box.tabIndex = -1; box.focus?.({ preventScroll: true }); }
-    box.scrollTop = box.scrollHeight; stick = true; unseen = 0; newer.hidden = true;
+    box.scrollTop = box.scrollHeight; stick = true; unseen = 0; newer.hidden = true; newer.setAttribute("aria-label", "Jump to latest");
   };
   const stopAll = () => { for (const l of lines.values()) l.stop(); };
   function reset() {
-    stopAll(); messages = new Map(); lines = new Map(); box.replaceChildren(); stick = true; unseen = 0; known = new Set();
+    stopAll(); newer?.remove(); messages = new Map(); lines = new Map(); box.replaceChildren(); stick = true; unseen = 0; known = new Set();
     status = document.createElement("p"); status.className = "muted small chat-flow-status"; status.setAttribute("role", "status");
     phase = document.createElement("span"); phase.className = "sr-only"; phase.setAttribute("aria-live", "polite"); phase.setAttribute("aria-atomic", "true");
     empty = document.createElement("p"); empty.className = "muted small"; empty.textContent = "No messages yet. Ask the team, or start with @agent.";
     flow = document.createElement("div"); flow.className = "chat-flow";
-    newer = document.createElement("button"); newer.type = "button"; newer.className = "btn sm chat-new-activity"; newer.textContent = "New activity"; newer.hidden = true;
+    newer = document.createElement("button"); newer.type = "button"; newer.className = "btn sm chat-new-activity"; newer.textContent = "↓"; newer.setAttribute("aria-label", "Jump to latest"); newer.title = "Jump to latest"; newer.hidden = true;
     newer.onclick = toEnd;
-    box.append(status, phase, empty, flow, newer);
+    box.append(status, phase, empty, flow);
+    (o.jumpHost || box).append(newer);
   }
-  box.addEventListener("scroll", () => { stick = atEnd(); if (stick && newer) newer.hidden = true; }, { passive: true });
+  box.addEventListener("scroll", () => { stick = atEnd(); if (newer) newer.hidden = stick; }, { passive: true });
   box.addEventListener("click", (e) => { const button = e.target.closest?.("[data-copy-code]"); if (button && box.contains(button)) copyCode(button); });
   box.addEventListener("toggle", (e) => {
     const detail = e.target, slot = detail.closest?.(".chat-message-slot");
@@ -130,7 +131,7 @@ export function mountTranscript(box, o) {
       const i = following ? -1 : anchorIndex(kids, box.getBoundingClientRect().top);
       const anchor = kids[i], before = anchor?.getBoundingClientRect().top;
       const groups = threadGroups({ ...state, messages: [...(state?.messages || []), ...notes] }), items = transcriptItems(groups);
-      empty.hidden = Boolean(items.length);
+      if (empty.hidden !== Boolean(items.length)) empty.hidden = Boolean(items.length);
       const statusText = o.error?.() ? "Updates paused — reconnecting" : "";
       if (status.textContent !== statusText) status.textContent = statusText;
       const phases = groups.filter((g) => g.request).map((g) => `${g.request.text?.slice(0, 80) || "Request"}: ${g.request.status.replaceAll("_", " ")}`).join(". ");
@@ -152,16 +153,17 @@ export function mountTranscript(box, o) {
           }
           line.group = item.group; line.update(item.group, state); node = line.node;
         }
-        node.dataset.request = item.request; node.classList.toggle("chat-flow-start", Boolean(item.first));
+        if (node.dataset.request !== item.request) node.dataset.request = item.request; node.classList.toggle("chat-flow-start", Boolean(item.first));
         node.classList.toggle("chat-continuation", Boolean(item.continuation));
-        if (item.day) node.dataset.day = item.day; else delete node.dataset.day;
+        if (item.day) { if (node.dataset.day !== item.day) node.dataset.day = item.day; }
+        else if (node.dataset.day !== undefined) delete node.dataset.day;
         return node;
       });
       nodes.forEach((node, n) => { if (flow.children[n] !== node) flow.insertBefore(node, flow.children[n] || null); });
-      if (following) toEnd();
+      if (following && changed) toEnd();
       else {
-        if (anchor?.isConnected) box.scrollTop += anchor.getBoundingClientRect().top - before;
-        if (changed) { unseen += added; newer.textContent = `Jump to latest · ${unseen || 1} new`; newer.hidden = false; }
+        if (anchor?.isConnected) { const delta = anchor.getBoundingClientRect().top - before; if (delta) box.scrollTop += delta; }
+        if (changed) { unseen += added; newer.setAttribute("aria-label", `Jump to latest · ${unseen || 1} new`); newer.hidden = atEnd(); }
       }
     },
     jumpMail(request, id) { stick = false; lines.get(`run:${request}`)?.jump(id); },

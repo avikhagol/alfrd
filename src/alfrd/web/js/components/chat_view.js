@@ -275,7 +275,7 @@ function mount(el, ctx, p) {
       <header class="chat-head" id="chat-head"></header>
       <div id="chat-run" class="chat-run" role="group" aria-label="Current run" hidden></div>
       <p class="sr-only" id="chat-check-feedback" role="status" aria-live="polite" aria-atomic="true"></p>
-      <div class="chat-log" id="chat-log" tabindex="0" aria-label="Messages"></div>
+      <div class="chat-transcript-frame"><div class="chat-log" id="chat-log" tabindex="0" aria-label="Messages"></div><div class="chat-jump-slot" id="chat-jump"></div></div>
       <p class="chat-stop-status muted small" role="status"></p>
       ${composerHtml("chat", { attachments: true })}
     </section>
@@ -299,7 +299,7 @@ function mount(el, ctx, p) {
   });
   graph = mountGraph($("#chat-graph", el), { onMail: (request, id) => { closeInspector(); act?.jumpMail(request, id); }, taskMenu: graphTaskMenu(), groups: true, label: "Task graph", empty: "Tasks appear here when the orchestrator plans a request.",
     onSelect: (row) => { S.task = row; drawTask(ctxRef); }, onOpen: (row) => { S.task = row; drawTask(ctxRef); $("#chat-task", host)?.focus(); } });
-  act = mountTranscript($("#chat-log", el), { project: () => S.project, sid: () => S.sid, busy: () => hasActivity(S.data), agentName, state: () => S.data, error: () => S.error, messageHtml, viewGraph: (request) => openGraphFull({ request }), onReply: () => loadSession(), notes: () => S.notes.filter((n) => n.sid === S.sid && n.project === S.project),
+  act = mountTranscript($("#chat-log", el), { jumpHost: $("#chat-jump", el), project: () => S.project, sid: () => S.sid, busy: () => hasActivity(S.data), agentName, state: () => S.data, error: () => S.error, messageHtml, viewGraph: (request) => openGraphFull({ request }), onReply: () => loadSession(), notes: () => S.notes.filter((n) => n.sid === S.sid && n.project === S.project),
     select: (row) => { S.task = row; S.keys.task = null; drawTask(ctxRef); openInspector(); $("#chat-task", host)?.focus(); },
     inspect: openInspector,
     openLog: (rel, meta) => openLog(ctxRef, S.project, rel, meta), cancel: (row, b) => taskAction("cancel", row, b) });
@@ -437,9 +437,10 @@ function draw(ctx) {
   drawHead(ctx);
   drawRun();
   const scopeButton = $('[data-chat="request-scope"]', host);
-  scopeButton.textContent = `Request scope · ${scope.label(S.data)} ▾`;
-  scopeButton.setAttribute("aria-label", `Request scope: ${scope.label(S.data)}. Filters Graph, Files and Goals.`);
-  scopeButton.disabled = !S.data?.requests?.length;
+  const scopeText = `Request scope · ${scope.label(S.data)} ▾`, scopeLabel = `Request scope: ${scope.label(S.data)}. Filters Graph, Files and Goals.`;
+  if (scopeButton.textContent !== scopeText) scopeButton.textContent = scopeText;
+  if (scopeButton.getAttribute("aria-label") !== scopeLabel) scopeButton.setAttribute("aria-label", scopeLabel);
+  if (scopeButton.disabled !== !S.data?.requests?.length) scopeButton.disabled = !S.data?.requests?.length;
   drawLog();
   if (full?.host.isConnected) full.g.update({ ...graphModel(S.data?.graph, agents(), scope.request(S.data), S.data?.requests), stream: S.sid, scope: `${S.sid}:${scope.request(S.data) || "all"}` }, S.task);
   draft?.select(S.project, S.sid);
@@ -471,9 +472,10 @@ function drawInspector(ctx) {
   drawProgress(ctx);
   drawDecisions();
   const request = scope.request(S.data);
-  $("#chat-insp-panel", host).dataset.request = request || "all";
-  $("#chat-insp-panel", host).hidden = inspectorTabs.active() === "graph";
-  $(".chat-graph-card", host).hidden = inspectorTabs.active() !== "graph";
+  const panel = $("#chat-insp-panel", host), graphCard = $(".chat-graph-card", host), graphHidden = inspectorTabs.active() !== "graph";
+  if (panel.dataset.request !== (request || "all")) panel.dataset.request = request || "all";
+  if (panel.hidden !== !graphHidden) panel.hidden = !graphHidden;
+  if (graphCard.hidden !== graphHidden) graphCard.hidden = graphHidden;
   const model = { ...graphModel(S.data?.graph, agents(), request, S.data?.requests), stream: S.sid, scope: `${S.sid}:${request || "all"}` };
   if (inspectorTabs.active() === "graph") graph?.update(model, S.data ? S.task : null);
   if (full?.host.isConnected) full.g.update(model, S.task); else full = null;
@@ -484,7 +486,8 @@ function drawInspector(ctx) {
 
 function drawSessions() {
   const box = $("#chat-list", host);
-  box.setAttribute?.("aria-busy", String(!S.sessions && !S.sessionsError));
+  const busy = String(!S.sessions && !S.sessionsError);
+  if (box.getAttribute("aria-busy") !== busy) box.setAttribute("aria-busy", busy);
   // a refresh while a name is being edited keeps the input (and what was typed) as it is
   if (S.renaming && box.querySelector(`[data-rename="${CSS.escape(S.renaming)}"]`) && S.sessions?.some((x) => x.id === S.renaming)) return;
   if (!changed("sessions", [S.sessions, S.sessionsError, S.sid, S.renaming, needsOnly, S.sessionQuery])) return;
@@ -495,7 +498,8 @@ function drawSessions() {
   const query = S.sessionQuery || "";
   const sessions = typeof filterSessions === "function" ? filterSessions(S.sessions, query, needsOnly) : S.sessions;
   const count = $("#chat-session-count", host);
-  if (count) count.textContent = `${sessions.length} of ${S.sessions.length} sessions${S.sessions.some((s) => activeSession(s)) ? "" : ` · No active chats in ${name}`}`;
+  const countText = `${sessions.length} of ${S.sessions.length} sessions${S.sessions.some((s) => activeSession(s)) ? "" : ` · No active chats in ${name}`}`;
+  if (count && count.textContent !== countText) count.textContent = countText;
   const hiddenCurrent = S.sid && !sessions.some((s) => s.id === S.sid);
   const explanation = hiddenCurrent ? `<li class="muted small">Current conversation is outside the current filter. <button type="button" class="btn sm" data-chat="clear-filters">Clear filters</button></li>` : "";
   paintSessionList(box, explanation + (sessions.map((s) => s.id === S.renaming ? `<li class="chat-session-item"><form class="chat-rename" data-rename="${esc(s.id)}">
@@ -510,6 +514,7 @@ function drawSessions() {
 
 function startRename(sid) { S.renaming = sid; S.keys.sessions = null; drawSessions(); }
 function endRename(focusSid) {
+  if (document.activeElement?.closest?.(".chat-rename")) document.activeElement.blur();
   S.renaming = null; S.keys.sessions = null; drawSessions();
   if (focusSid) $(`.chat-session[data-sid="${CSS.escape(focusSid)}"]`, host)?.focus();
 }
@@ -606,8 +611,9 @@ function drawHead(ctx) {
 function drawCheckStatus() {
   const tick = $('[data-chat="check"]', host);
   if (tick && !tick.disabled) {
-    tick.title = checkStatus(S.data?.check);
-    tick.setAttribute("aria-label", tick.title);
+    const label = checkStatus(S.data?.check);
+    if (tick.title !== label) tick.title = label;
+    if (tick.getAttribute("aria-label") !== label) tick.setAttribute("aria-label", label);
   }
 }
 
@@ -677,7 +683,8 @@ function transcriptHtml(row) {
 
 function drawLog() {
   const box = $("#chat-log", host);
-  box.setAttribute("aria-busy", String(Boolean(!S.sessions && !S.sessionsError || S.sid && !S.data && !S.error)));
+  const busy = String(Boolean(!S.sessions && !S.sessionsError || S.sid && !S.data && !S.error));
+  if (box.getAttribute("aria-busy") !== busy) box.setAttribute("aria-busy", busy);
   if (S.data) { act?.update(S.data, S.notes.filter((n) => n.sid === S.sid && n.project === S.project)); conversationStarter(box); return; }
   if (!S.sessions && !S.sessionsError || S.sid && !S.data && !S.error) { sourceHTML(box, skeletonRows("messages")); return; }
   if (!S.sid) sourceHTML(box, `<div class="empty"><p>Start a session with <b>New</b>, then ask for something.</p></div>`);

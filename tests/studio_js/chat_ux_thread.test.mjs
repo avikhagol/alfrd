@@ -146,7 +146,7 @@ test("thread in Chromium: identity, code recovery, themes and 60-second concurre
     if (n < 60) await new Promise((r) => setTimeout(r, 1000));
   }
   assert.ok(Date.now() - started >= 60000);
-  assert.equal(await page.locator('.chat-new-activity').textContent(), 'Jump to latest · 1 new');
+  assert.equal(await page.locator('.chat-new-activity').getAttribute('aria-label'), 'Jump to latest · 1 new');
   await page.locator('.chat-new-activity').focus(); await page.keyboard.press('Enter');
   assert.ok(await page.locator('.chat-new-activity').isHidden());
   assert.ok(await page.locator('#log').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2));

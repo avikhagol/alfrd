@@ -4,7 +4,7 @@ import { pendingItems, scheduleCountdown, schedulePayload, scheduleSummary, time
 
 export function mountChatSchedule(root, controller, { onChange = () => {}, toggle = null } = {}) {
   let notified = "";
-  let rendered = "", activeBatch = null;
+  let rendered = "", activeBatch = null, pickerOpener = null;
   const batches = () => state?.schedules || (state?.schedule ? [state.schedule] : []);
   const findBatch = (id) => batches().find((b) => b.id === id);
   let state = null, editing = null, dirty = false, busy = false, destroyed = false;
@@ -21,13 +21,24 @@ export function mountChatSchedule(root, controller, { onChange = () => {}, toggl
     catch (e) { error(e.message); return false; }
     finally { busy = false; }
   };
-  const picker = (change) => {
+  const picker = (change, opener = toggle) => {
     const dialog = root.querySelector("dialog"), local = dialog.querySelector("[name=time]"), zone = dialog.querySelector("[name=zone]"), offset = dialog.querySelector("[name=offset]");
-    zone.value = (change ? findBatch(activeBatch) : state?.schedule)?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const batch = change ? findBatch(activeBatch) : null;
+    pickerOpener = opener;
+    zone.value = (batch || state?.schedule)?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
     local.value = ""; offset.innerHTML = "";
+    dialog.querySelector("[data-resolved]").textContent = "";
+    dialog.querySelector("[data-picker-error]").textContent = "";
+    if (batch) local.value = new Intl.DateTimeFormat("sv-SE", { timeZone: zone.value, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(batch.run_at)).replace(" ", "T");
     dialog.dataset.change = change ? activeBatch : "";
+    input({ target: local });
+    if (batch && offset.options.length > 1) {
+      const choices = timeCandidates(local.value, zone.value);
+      offset.value = String(choices.findIndex((c) => c.instant === Date.parse(batch.run_at)));
+    }
     root.hidden = false; syncToggle();
     dialog.showModal();
+    local.focus();
   };
   const render = (next) => {
     if (destroyed) return;
@@ -60,7 +71,16 @@ export function mountChatSchedule(root, controller, { onChange = () => {}, toggl
       <button type="button" class="btn sm" data-enable ${state.schedule_service?.available === false ? "disabled" : ""} aria-label="Schedule message" title="Schedule message">＋</button>
       <div data-editor ${editing ? "" : "hidden"}><label>Queued item <textarea data-edit-text class="input"></textarea></label><p class="muted small">Unsaved edits are not queued. The deadline sends the last saved version.</p><button type="button" class="btn sm" data-save aria-label="Save queued item" title="Save queued item">✓</button> <button type="button" class="btn sm" data-discard aria-label="Cancel edit" title="Cancel edit">×</button></div>
       <p data-schedule-error class="fail-t small" role="alert"></p>
-      <dialog aria-label="Schedule date and time"><label>Date and time <input type="datetime-local" name="time"></label><label>Time zone <input name="zone"></label><label>UTC offset <select name="offset"></select></label><p data-resolved class="small"></p><p class="muted small">ALFRD Studio must be running. Missed schedules run when it returns.</p><button type="button" class="btn sm" data-save-time aria-label="Save schedule" title="Save schedule">✓</button> <button type="button" class="btn sm" data-close aria-label="Cancel" title="Cancel">×</button><p data-picker-error role="alert"></p></dialog>`);
+      <dialog class="chat-schedule-picker" aria-label="Schedule date and time">
+        <h2>Schedule message</h2>
+        <label>Date and time <input class="input" type="datetime-local" name="time" autofocus></label>
+        <label>Time zone <input class="input" name="zone" placeholder="Asia/Kolkata" spellcheck="false" autocapitalize="none"><span class="muted small">Use a time zone name, such as Asia/Kolkata or Europe/London.</span></label>
+        <label>UTC offset <select class="input" name="offset"></select><span class="muted small">Choose an offset if this time occurs twice when clocks change.</span></label>
+        <p data-resolved class="small" role="status" aria-live="polite"></p>
+        <p class="muted small">ALFRD Studio must be running. Missed schedules run when it returns.</p>
+        <p data-picker-error class="fail-t small" role="alert"></p>
+        <div class="chat-schedule-picker-actions"><button type="button" class="btn" data-close aria-label="Cancel" title="Cancel">Cancel</button><button type="button" class="btn primary" data-save-time aria-label="Save schedule" title="Save schedule">Save schedule</button></div>
+      </dialog>`);
     if (editing && savedEdit !== null) { root.querySelector("[data-edit-text]").value = savedEdit; if (!batch) error("The saved queue was dispatched or cancelled. Your unsaved edit is retained here for copying."); }
     root.querySelectorAll("[data-edit], [data-remove], [data-time], [data-cancel], [data-append]").forEach((el) => { el.disabled = findBatch(el.closest("[data-batch]")?.dataset.batch)?.status === "dispatching"; });
     countdown();
@@ -71,7 +91,7 @@ export function mountChatSchedule(root, controller, { onChange = () => {}, toggl
     const block = el.closest("[data-batch]");
     if (block) activeBatch = block.dataset.batch;
     if (el.hasAttribute("data-append")) { controller.select(activeBatch); const input = root.closest("form")?.querySelector("textarea"); input?.focus(); }
-    if (el.hasAttribute("data-enable") || el.hasAttribute("data-time")) picker(el.hasAttribute("data-time"));
+    if (el.hasAttribute("data-enable") || el.hasAttribute("data-time")) picker(el.hasAttribute("data-time"), el);
     if (el.hasAttribute("data-close")) root.querySelector("dialog").close();
     if (el.hasAttribute("data-save-time")) {
       const dialog = root.querySelector("dialog");
@@ -106,7 +126,7 @@ export function mountChatSchedule(root, controller, { onChange = () => {}, toggl
         const choices = timeCandidates(dialog.querySelector("[name=time]").value, dialog.querySelector("[name=zone]").value);
         select.innerHTML = (choices.length > 1 ? '<option value="">Choose offset</option>' : '') + choices.map((c, n) => `<option value="${n}">UTC${c.offset < 0 ? "−" : "+"}${String(Math.floor(Math.abs(c.offset) / 3600000)).padStart(2, "0")}:${String(Math.abs(c.offset) / 60000 % 60).padStart(2, "0")}</option>`).join("");
         dialog.querySelector("[data-resolved]").textContent = choices.length ? `${dialog.querySelector("[name=zone]").value} · ${choices.map((c) => new Date(c.instant).toISOString()).join(" or ")}` : "This time does not exist in this zone.";
-      } catch { select.innerHTML = ""; }
+      } catch { select.innerHTML = ""; dialog.querySelector("[data-resolved]").textContent = ""; }
     }
   };
   const togglePanel = () => {
@@ -118,9 +138,18 @@ export function mountChatSchedule(root, controller, { onChange = () => {}, toggl
   };
   const closePicker = () => {
     if (!batches().length && !editing) root.hidden = true;
-    syncToggle(); toggle?.focus(); render(controller.read() || state);
+    syncToggle(); render(controller.read() || state);
+    (pickerOpener?.isConnected && !root.hidden ? pickerOpener : toggle)?.focus();
   };
   const escape = (event) => {
+    const dialog = root.querySelector("dialog[open]");
+    if (event.key === "Tab" && dialog) {
+      const controls = [...dialog.querySelectorAll("input, select, button")].filter((el) => !el.disabled);
+      const first = controls[0], last = controls.at(-1), active = document.activeElement;
+      if (event.shiftKey && (active === first || active === dialog) || !event.shiftKey && active === last) {
+        event.preventDefault(); (event.shiftKey ? last : first)?.focus();
+      }
+    }
     if (event.key === "Escape" && !root.querySelector("dialog[open]")) {
       event.preventDefault(); event.stopPropagation(); root.hidden = true; syncToggle(); toggle?.focus();
     }

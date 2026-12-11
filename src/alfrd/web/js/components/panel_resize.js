@@ -18,10 +18,12 @@ export function mountPanelResize({ panel, handle, key, width, min, max, defaultW
     if (suspended) return;
     const active = enabled();
     if (!active && drag) finish(true);
-    handle.hidden = !active; handle.tabIndex = active ? 0 : -1;
+    if (handle.hidden !== !active) handle.hidden = !active;
+    if (handle.tabIndex !== (active ? 0 : -1)) handle.tabIndex = active ? 0 : -1;
     effective = Math.min(preferred, Math.max(min, available()));
     apply(effective);
-    handle.setAttribute('aria-valuenow', String(effective)); handle.setAttribute('aria-valuetext', `${effective} pixels`);
+    if (handle.getAttribute('aria-valuenow') !== String(effective)) handle.setAttribute('aria-valuenow', String(effective));
+    if (handle.getAttribute('aria-valuetext') !== `${effective} pixels`) handle.setAttribute('aria-valuetext', `${effective} pixels`);
   }
   const set = (w, persist = false) => { preferred = panelWidth(w, min, max, defaultWidth); sync(); if (persist) save(preferred); };
   function finish(cancel) {
