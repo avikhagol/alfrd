@@ -13,7 +13,7 @@ const MIME = {
   ".svg": "image/svg+xml", ".ico": "image/vnd.microsoft.icon", ".webp": "image/webp", ".bmp": "image/bmp", ".pdf": "application/pdf",
 };
 
-const viewers = []; // newest first
+const viewers = [];
 let converters = [];
 let revision = 0;
 let tabSequence = 0;
@@ -21,15 +21,12 @@ export const viewerGeneration = () => revision;
 
 const extOf = (path) => { const m = /\.[^./]+$/.exec(String(path || "")); return m ? m[0].toLowerCase() : ""; };
 
-/** The mime type of a path, from its extension ("text/plain" when unknown). */
 export const mimeOf = (path) => MIME[extOf(path)] || "text/plain";
 
-/** URL of the file's bytes (images and PDF only; the server refuses other types). */
 export function rawUrl(project, path) {
   return `/api/studio/projects/${encodeURIComponent(project)}/file?${new URLSearchParams({ path, raw: "1" })}`;
 }
 
-/** The `file` object a viewer's render() gets. */
 export function fileObject(project, path, extra = {}) {
   return { project, path, name: String(path).split("/").pop(), mime: mimeOf(path), url: rawUrl(project, path), ...extra };
 }
@@ -62,7 +59,6 @@ export function setConverters(list) {
   converters = list;
 }
 
-/** PDF conversion is offered only when the file has no dedicated viewer. */
 export function converterFor(path, viewer = viewerFor(path)) {
   if (viewer && viewer.id !== "text") return null;
   return converters.find((c) => c.to.replace(/^\./, "").toLowerCase() === "pdf" &&
@@ -78,13 +74,12 @@ export async function convertFile(project, path, to = "pdf") {
   const response = await server.request(conversionUrl(project, path, to));
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
-    try { message = (await response.json()).error?.message || message; } catch { /* non-JSON error */ }
+    try { message = (await response.json()).error?.message || message; } catch {  }
     throw new Error(message);
   }
   return response.blob();
 }
 
-/** Custom text viewers receive the entire allowed file, not an empty raw-file URL. */
 export async function renderViewer(viewer, file, el) {
   if (file.text == null && !["image", "pdf"].includes(viewer.id) && file.mime.startsWith("text/")) {
     file = { ...file, text: await server.projectFile(file.project, file.path) };
@@ -104,8 +99,6 @@ export async function renderViewer(viewer, file, el) {
   }
 }
 
-/** Local text links only. The existing project file endpoint remains the authority
- * on which paths are readable; never turn a local link into a raw browser URL. */
 export function textLink(href, currentPath) {
   if (!href || href.startsWith("#") || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) return null;
   const [pathname, hash = ""] = href.split("#", 2);
@@ -113,7 +106,7 @@ export function textLink(href, currentPath) {
   let path;
   try { path = decodeURIComponent(pathname); } catch { return null; }
   if (!/\.(?:md|markdown|txt|text|log|json|jsonl|csv|tsv|yaml|yml|toml|ini|cfg|conf|xml|html|css|js|mjs|ts|tsx|jsx|py|sh|sql|rst)$/i.test(path) || /[\0\\]/.test(path)) return null;
-  // Preserve absolute paths and leading .. components for the endpoint to check.
+
   if (!path.startsWith("/")) path = `${currentPath.slice(0, currentPath.lastIndexOf("/") + 1)}${path}`;
   const parts = [];
   for (const part of path.split("/")) {
@@ -154,13 +147,11 @@ function prepareMarkdownLinks(el, file) {
     if (href.startsWith("#")) { event.preventDefault(); scrollToAnchor(el, href); return; }
     const local = textLink(href, file.path || "");
     if (local && file.openTextLink) { event.preventDefault(); file.openTextLink(local); }
-    // A relative link that is not readable text must never navigate the Studio tab away.
+
     else if (!/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) event.preventDefault();
   };
 }
 
-/** A small tab set owned by this modal. The original artifact keeps its verified
- * bytes and paging controls; linked tabs fetch through projectFile as usual. */
 export function mountViewerTabs(root, project, initial, path) {
   root.classList.add("file-viewer-modal");
   const body = initial.parentElement;
@@ -179,7 +170,7 @@ export function mountViewerTabs(root, project, initial, path) {
       item.button.setAttribute("aria-selected", String(selected)); item.button.tabIndex = selected ? 0 : -1;
       item.el.hidden = !selected;
     }
-    // Paging belongs to the original artifact, never the linked file.
+
     for (const node of body.children) if (!tabs.some(item => item.el === node)) node.hidden = tab.el !== initial || node.dataset.viewerWasHidden === "1";
     if (tab.hash && tab.ready) { scrollToAnchor(tab.el, tab.hash); tab.hash = ""; }
     if (focus) tab.button.focus();
@@ -224,7 +215,6 @@ export function conversionButton(path, viewer = viewerFor(path)) {
   return converterFor(path, viewer) ? `<button type="button" class="btn sm" data-convert-rel="${esc(path)}">${icon("file")} Convert to PDF</button>` : "";
 }
 
-/** Keep text visible until a conversion succeeds; retry errors without losing the file. */
 export function mountConversion(button, host, status, file, viewer = viewerFor(file.path)) {
   const converter = converterFor(file.path, viewer);
   if (!button || !converter) return;
@@ -236,7 +226,7 @@ export function mountConversion(button, host, status, file, viewer = viewerFor(f
     let url;
     try {
       url = URL.createObjectURL(await convertFile(file.project, file.path));
-      // A closed modal / replaced panel must not retain a large converted Blob.
+
       if (!host.isConnected) { URL.revokeObjectURL(url); return; }
       host.dataset.converted = "1";
       await viewerFor("converted.pdf", "application/pdf").render({ ...file, mime: "application/pdf", url }, host);
@@ -262,7 +252,6 @@ export function mountConversion(button, host, status, file, viewer = viewerFor(f
   };
 }
 
-/** Full-screen view of a file with a non-text viewer (same header as tails's openFull, no Follow). */
 export function openViewer(ctx, project, rel, viewer = viewerFor(rel), extra = {}) {
   ctx.modal(`<header class="modal-h"><h2 class="mono trunc">${esc(rel.split("/").pop())}</h2><span class="muted small mono trunc">${esc(rel)}</span><span class="grow"></span>${conversionButton(rel, viewer)}
       <button class="icon-btn" data-close aria-label="Close">${icon("close")}</button></header>
@@ -277,7 +266,6 @@ export function openViewer(ctx, project, rel, viewer = viewerFor(rel), extra = {
 
 export { findSpans, attemptLabel, textToolsHtml, textFindHtml, bindTextTools } from "../utils/text_find.js";
 
-// Built-ins (registered first, so anything registered later wins).
 registerViewer({
   id: "text", match: ["text/*"],
   render(file, el) {
@@ -301,4 +289,4 @@ registerViewer({
     el.innerHTML = `<iframe class="viewer-pdf" src="${esc(file.url)}" title="${esc(file.name)}"></iframe>`;
   },
 });
-revision = 0; // Built-ins are the baseline; only later contributions invalidate panel HTML.
+revision = 0;

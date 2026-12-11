@@ -8,16 +8,15 @@ import { isSequence, stepId } from "./defs.js";
 export const STEP_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const SECTIONS = ["workflows", "steps", "stages", "execution", "step_defaults"];
 const sectionsOf = (data) => [...new Set([...SECTIONS, ...Object.keys(isMap(data) ? data : {})])];
-// Keys the step form edits; other keys of a step mapping (metadata, params, …) are kept as they are.
+
 const FORM_KEYS = ["label", "category", "stage", "description", "cmd", "entrypoint", "depends_on", "after", "timeout", "status_from", "logs", "skip", "inputs", "outputs"];
 const DELAY = /^\+?(\d+(\.\d+)?|(\d+d)?(\d+h)?(\d+m)?(\d+s)?)$/i;
-/** `after:` as a delay (number or duration), not a step name. */
+
 export const isDelay = (v) => typeof v === "number" || (typeof v === "string" && v.trim() !== "" && DELAY.test(v.replace(/\s/g, "")));
 
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 const isMap = (v) => v && typeof v === "object" && !Array.isArray(v);
 
-/** The first workflow object (list or mapping form), or null. */
 export function firstWorkflowOf(data) {
   const wfs = data?.workflows;
   if (Array.isArray(wfs)) return isMap(wfs[0]) ? wfs[0] : null;
@@ -25,7 +24,6 @@ export function firstWorkflowOf(data) {
   return null;
 }
 
-/** "sequence" (agent loop: repeat.sequence), "steps" (a step list), or "none" (nothing declared yet). */
 export function workflowKind(data, template = null) {
   const wf = firstWorkflowOf(data) || firstWorkflowOf(template);
   if (isSequence(wf)) return "sequence";
@@ -39,7 +37,6 @@ function stepItems(wf) {
   return [];
 }
 
-/** Rows for the editor: one per declared step, skipped ones included. */
 export function editorSteps(data, template = null) {
   const own = isMap(data?.steps) ? data.steps : {};
   const tplSteps = isMap(template?.steps) ? template.steps : {};
@@ -80,14 +77,10 @@ export function entrypointNames(data, template = null) {
   return [...new Set(names)];
 }
 
-/** The command a step runs when it names none of its own (workflow / execution default). */
 export function defaultEntrypoint(data, template = null) {
   return (firstWorkflowOf(data) || firstWorkflowOf(template))?.entrypoint || data?.execution?.step_entrypoint || template?.execution?.step_entrypoint || "";
 }
 
-// --- edits -------------------------------------------------------------------
-
-/** A copy whose first workflow exists and keeps its steps as a list (seeded from the template's). */
 export function withWorkflow(data, template = null) {
   const out = clone(isMap(data) ? data : {});
   let wf = firstWorkflowOf(out);
@@ -104,7 +97,6 @@ export function withWorkflow(data, template = null) {
 
 const findIndex = (wf, id) => wf.steps.findIndex((s) => stepId(s) === id);
 
-/** A step mapping with only `id` collapses back to its name. */
 function compact(item) {
   if (!isMap(item)) return item;
   const keys = Object.keys(item);
@@ -115,7 +107,6 @@ function asMap(item) {
   return isMap(item) ? { ...item } : { id: String(item) };
 }
 
-/** Insert a step at `index` (default: the end). `step` is {id, ...form fields}. */
 export function addStep(data, step, index = null, template = null) {
   const id = String(step?.id || "").trim();
   if (!STEP_ID.test(id)) throw new Error("A step name uses letters, digits, '-', '_' or '.', and starts with a letter or digit.");
@@ -132,7 +123,7 @@ function applyFields(item, fields) {
   for (const key of FORM_KEYS) {
     if (!(key in fields)) continue;
     const v = fields[key];
-    // depends_on: [] means "starts first" (no wait); null means "after the previous step".
+
     const empty = v == null || v === "" || (v === false && key !== "skip") || (Array.isArray(v) && !v.length && key !== "depends_on");
     if (empty) delete item[key];
     else item[key] = clone(v);
@@ -140,7 +131,6 @@ function applyFields(item, fields) {
   return item;
 }
 
-/** Change a step's form fields; renaming it updates the steps that wait on it. */
 export function updateStep(data, id, fields, template = null) {
   const out = withWorkflow(data, template);
   const wf = firstWorkflowOf(out);
@@ -171,7 +161,6 @@ function renameRefs(wf, from, to) {
   });
 }
 
-/** Skip (or run again) a step: `{id, skip: true}` in the workflow list. */
 export function setSkip(data, id, skip, template = null) {
   const out = withWorkflow(data, template);
   const wf = firstWorkflowOf(out);
@@ -182,7 +171,7 @@ export function setSkip(data, id, skip, template = null) {
   else if (template?.steps?.[id]?.skip === true) item.skip = false;
   else delete item.skip;
   wf.steps[i] = compact(item);
-  // A skip in the project's own step definitions would still hide it.
+
   if (!skip && isMap(out.steps?.[id]) && out.steps[id].skip) {
     delete out.steps[id].skip;
     if (!Object.keys(out.steps[id]).length) delete out.steps[id];
@@ -190,7 +179,6 @@ export function setSkip(data, id, skip, template = null) {
   return out;
 }
 
-/** Move a step to position `to` (clamped) in the list. */
 export function moveStep(data, id, to, template = null) {
   const out = withWorkflow(data, template);
   const wf = firstWorkflowOf(out);
@@ -201,7 +189,6 @@ export function moveStep(data, id, to, template = null) {
   return out;
 }
 
-/** Delete a step; steps that waited on it no longer do. */
 export function removeStep(data, id, template = null) {
   const rows = editorSteps(data, template);
   const out = withWorkflow(data, template);
@@ -221,8 +208,7 @@ export function removeStep(data, id, template = null) {
       else if (m[key] === id) delete m[key];
     }
     if (m.after === id) delete m.after;
-    // Override references supplied by reusable definitions in this workflow only.
-    // Explicit [] prevents deleted inherited dependencies from reappearing.
+
     if (inheritedRef) {
       const row = rows.find((r) => r.id === key);
       if (row?.depends_on?.includes(id)) m.depends_on = row.depends_on.filter((d) => d !== id);
@@ -233,7 +219,6 @@ export function removeStep(data, id, template = null) {
   return out;
 }
 
-/** Add a stage (kept after the template's stages when the project had none of its own). */
 export function addStage(data, stage, template = null) {
   const id = String(stage?.id || "").trim();
   if (!STEP_ID.test(id)) throw new Error("A stage id uses letters, digits, '-', '_' or '.'.");
@@ -244,7 +229,6 @@ export function addStage(data, stage, template = null) {
   return out;
 }
 
-/** Stage order/titles from [{id, title}]; ids and other stage keys are kept. */
 export function setStages(data, list, template = null) {
   const raw = Array.isArray(data?.stages) ? data.stages : Array.isArray(template?.stages) ? template.stages : [];
   const byId = new Map(stageList(data, template).map((s, i) => [s.id, raw[i]]));
@@ -262,9 +246,6 @@ export function setStages(data, list, template = null) {
   return out;
 }
 
-// --- dependencies (canvas connect / disconnect) -----------------------------
-
-/** {step: [steps it waits on]} as the workflow runs it: depends_on, else a step-name `after`, else the previous step. */
 export function dependencyMap(data, template = null) {
   const rows = editorSteps(data, template).filter((r) => !r.skip);
   const skipped = new Set(editorSteps(data, template).filter((r) => r.skip).map((r) => r.id));
@@ -277,7 +258,6 @@ export function dependencyMap(data, template = null) {
   return out;
 }
 
-/** A dependency cycle as [a, b, …, a] in run order (a runs before b …), or null. */
 export function findCycle(deps) {
   const state = {}, stack = [];
   const visit = (n) => {
@@ -293,7 +273,6 @@ export function findCycle(deps) {
   return null;
 }
 
-/** Why `to` cannot wait on `from` (null when it can). */
 export function connectProblem(data, from, to, template = null) {
   const deps = dependencyMap(data, template);
   if (!(from in deps) || !(to in deps)) return `Both steps must be in the workflow and not skipped.`;
@@ -303,7 +282,6 @@ export function connectProblem(data, from, to, template = null) {
   return cycle ? `This would create a dependency cycle: ${cycle.join(" → ")}.` : null;
 }
 
-/** Set the steps `id` waits on (explicit depends_on); refuses unknown steps and cycles. */
 export function setDependencies(data, id, list, template = null) {
   const deps = dependencyMap(data, template);
   const next = [...new Set((list || []).map(String))];
@@ -315,23 +293,18 @@ export function setDependencies(data, id, list, template = null) {
   return updateStep(data, id, { depends_on: next, ...(row?.after != null && !isDelay(row.after) ? { after: null } : {}) }, template);
 }
 
-/** `to` waits on `from` (a canvas edge from → to). */
 export function connectSteps(data, from, to, template = null) {
   const problem = connectProblem(data, from, to, template);
   if (problem) throw new Error(problem);
   return setDependencies(data, to, [...dependencyMap(data, template)[to], from], template);
 }
 
-/** `to` no longer waits on `from`; with nothing left it starts first (depends_on: []). */
 export function disconnectSteps(data, from, to, template = null) {
   const deps = dependencyMap(data, template)[to];
   if (!deps?.includes(from)) throw new Error(`${to} does not wait on ${from}.`);
   return setDependencies(data, to, deps.filter((d) => d !== from), template);
 }
 
-// --- workflow settings (execution / step_defaults / workflow entrypoint) ----------
-
-/** Each setting as {own, inherited}; own is undefined without an override. */
 export function workflowSettings(data, template = null) {
   const wf = firstWorkflowOf(data), tplWf = firstWorkflowOf(template);
   const ex = isMap(data?.execution) ? data.execution : {}, tplEx = isMap(template?.execution) ? template.execution : {};
@@ -348,7 +321,6 @@ export function workflowSettings(data, template = null) {
 
 export const ON_FAILURE = ["stop_target", "continue", "stop_plan"];
 
-/** Keys of `s` set to undefined remove the override; others are written; unchanged keys are left alone. */
 export function applySettings(data, s, template = null) {
   let out = clone(isMap(data) ? data : {});
   const cur = workflowSettings(out, template);
@@ -379,9 +351,6 @@ function edit(out, section, key, value) {
   }
 }
 
-// --- agent loop (repeat.sequence) ----------------------------------------------
-
-/** One pass of agent names, or null when the sequence lists several passes. */
 export function sequenceOf(data, template = null) {
   const seq = (firstWorkflowOf(data) || firstWorkflowOf(template))?.repeat?.sequence;
   if (!Array.isArray(seq)) return [];
@@ -406,9 +375,6 @@ export function setTotalTurns(data, n, template = null) {
   return out;
 }
 
-// --- text --------------------------------------------------------------------
-
-/** alfrd.yaml text with only changed top-level sections rewritten or removed. */
 export function workflowText(text, data) {
   const before = parseYaml(text || "") || {};
   let out = String(text || "");
@@ -418,14 +384,10 @@ export function workflowText(text, data) {
   return out.endsWith("\n") ? out : `${out}\n`;
 }
 
-/** Number of changed sections between two parsed manifests (for the "unsaved" badge). */
 export function changedSections(a, b) {
   return [...new Set([...sectionsOf(a), ...sectionsOf(b)])].filter((k) => JSON.stringify(a?.[k]) !== JSON.stringify(b?.[k]));
 }
 
-// --- commands ----------------------------------------------------------------
-
-/** "python run.py --x 'a b'" → argv list (quotes group words; no shell). */
 export function splitCommand(text) {
   const out = [];
   let cur = "", quote = null, has = false;
@@ -444,7 +406,6 @@ export function joinCommand(argv) {
   return (argv || []).map((a) => (a === "" || /[\s"']/.test(a) ? (a.includes('"') ? `'${a}'` : `"${a}"`) : a)).join(" ");
 }
 
-/** A step name from a label: "Run tests" → "run-tests" (unique against `taken`). */
 export function slugFor(label, taken = []) {
   const base = String(label || "step").toLowerCase().replace(/[^a-z0-9_.-]+/g, "-").replace(/^[-_.]+|[-_.]+$/g, "").slice(0, 48) || "step";
   const used = new Set(taken);
