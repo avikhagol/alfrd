@@ -698,9 +698,24 @@ def update_key_values(path: str | Path, changes: Mapping[str, Any]) -> dict[str,
     for key, value in pending.items():
         lines.append(f"{key} = {_format_value(value)}")
         written[key] = value
+    backup = target.with_name(target.name + ".bak")
+    if target.is_symlink() or backup.is_symlink():
+        raise ValueError("configuration and backup must not be symlinks")
     if target.is_file():
-        target.with_name(target.name + ".bak").write_bytes(target.read_bytes())
-    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        backup.write_bytes(target.read_bytes())
+    import os
+    import tempfile
+
+    descriptor, temporary = tempfile.mkstemp(prefix=".config-", dir=target.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write("\n".join(lines) + "\n")
+        if target.exists():
+            os.chmod(temporary, target.stat().st_mode)
+        os.replace(temporary, target)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
     return written
 
 

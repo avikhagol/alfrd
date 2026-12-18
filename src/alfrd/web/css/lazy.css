@@ -473,3 +473,12 @@ details.yf-group > summary .icon-btn { margin-left: 4px; }
 .cw-review { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
 .cw-review dt { color: var(--subtle); } .cw-review dd { margin: 0; min-width: 0; }
 .cw-cmds { margin: 0; padding-left: 16px; } .cw-cmds pre { white-space: pre-wrap; word-break: break-all; margin: 2px 0 6px; }
+
+/* AVICA configuration stays usable on narrow Workflow layouts. */
+.avica-wizard { width: min(760px, 96vw); }
+.avica-wizard .field { margin-block: 12px; }
+.avica-wizard pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.avica-wizard .modal-f { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .avica-wizard .modal-f [role="status"] { flex-basis: 100%; }
+}

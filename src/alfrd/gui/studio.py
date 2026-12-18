@@ -762,13 +762,17 @@ def project_quickstart(project_name: str):
 @studio_api.post("/studio/projects/<project_name>/quickstart/<form_id>")
 def project_quickstart_apply(project_name: str, form_id: str):
     """Write a setup form's changed values (loopback + CSRF). Body ``{"values": {field: value}}``."""
-    from alfrd import quickstart
+    from alfrd import quickstart, history
 
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", form_id):
         return _json_error(ValueError("bad form id"), 400)
     payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return _json_error(ValueError("payload must be an object"), 400)
     try:
-        result = quickstart.apply(_project_root(project_name), form_id, payload.get("values") or {})
+        result = quickstart.apply(_project_root(project_name), form_id, payload.get("values", {}), base_hash=payload.get("base_hash"))
+    except history.Conflict:
+        return jsonify(error={"code": "conflict", "message": "Configuration changed on disk; reload before saving."}), 409
     except quickstart.QuickstartError as error:
         return jsonify(error={"code": 400, "message": str(error)}, field_errors=error.errors), 400
     except (ValueError, OSError) as error:

@@ -102,6 +102,8 @@ quickstart:
       casadir: {type: path, label: CASA installation, help: Monolithic CASA folder (casa-6.x…).}
       target_dir: {type: path, label: Output folder, default: reductions, help: Where reductions are written (relative to the project).}
       picard_input_template: {type: path, label: rPICARD input template}
+      picard_input_template_update: {type: path, label: Updated rPICARD input template}
+      avica_avg.mpi_cores: {type: number, label: MPI cores · avica_avg, min: 1}
       use_local_antab: {type: toggle, label: Use local .antab files, default: true}
       apply_flag_from_idi: {type: toggle, label: Apply flags from FITS-IDI, default: true}
       fits_to_ms.mpi_cores: {type: number, label: MPI cores · fits_to_ms, min: 1, default: 5}

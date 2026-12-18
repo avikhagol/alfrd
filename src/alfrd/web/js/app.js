@@ -1439,6 +1439,7 @@ const bumpSelection = () => { selectionAc.abort(); selectionAc = new AbortContro
 ctx.selection = () => selectionAc.signal;
 
 function skillsCanLeave() {
+  if (ctx.avicaWizardCanLeave?.() === false) return false;
   return [...document.querySelectorAll('[data-skills-body]')].every((el) => el.skillsCanLeave?.() !== false);
 }
 function goTo(view) {

@@ -757,3 +757,17 @@ the composer returns to ordinary Send.
 best effort (roughly one-second detection while healthy). A remote/read-only Studio
 server cannot start scheduled work. The stored instant remains fixed if your display
 time zone changes.
+
+
+### AVICA configuration in Workflow
+
+AVICA projects expose **avica.inp** beside **Edit workflow** when a project manifest is available.
+The dialog groups paths, preparation flags and resources into steps, then previews changed assignments before Save.
+Suggested defaults are labeled and only edited fields are submitted. Optional blanks leave existing values unchanged.
+Read-only sessions can inspect fields. Project-specific setup declarations remain authoritative; incompatible forms report an explanation.
+
+Saves preserve unrelated assignments and comments, reject duplicate edited keys and unsafe text, and keep the previous file as `<filename>.bak`.
+The configured `avica.config` must be a basename inside the project, without symlinks.
+A stale file hash causes a conflict: close and reopen to reload before retrying. External editors do not participate in the server lock,
+so an external write between comparison and replacement remains a limitation. Version history is opt-in via
+`history: {files: [alfrd.yaml, avica.inp]}`; the backup itself holds only the previous version.
