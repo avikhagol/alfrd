@@ -284,6 +284,10 @@ export function mount(el, ctx) {
   });
 
   on(el, "click", "[data-act]", (e, b) => act(el, ctx, b.dataset.act, b));
+  on(el, "click", "[data-avica-wizard]", () => {
+    const project = wfProject(ctx);
+    import("./avica_wizard.js").then((m) => m.openAvicaWizard(ctx, project)).catch((e) => ctx.toast(e.message, "fail"));
+  });
   on(el, "click", "[data-wfe]", (e, b) => loadEditor().then((m) => m.handle(ctx, wfProject(ctx), b.dataset.wfe, b)));
   on(el, "change", "[data-wfe-skip], #wfe-total", (e, inp) => wfe?.handleInput(ctx, wfProject(ctx), inp));
   const toSchedule = () => { ui.mode = "schedule"; remember(); ctx.update(); };
@@ -786,6 +790,7 @@ function renderToolbar(el, ctx) {
     <span class="stat"><i class="dot ok"></i>${wf.steps.length} Steps / ${wf.stages.length} Stages</span>
     <div class="seg"><button data-act="graph" class="${ui.mode === "graph" ? "on" : ""}">${icon("graph")} Graph</button><button data-act="list" class="${ui.mode === "list" ? "on" : ""}">${icon("list")} List</button>${plans ? `<button data-act="schedule" class="${ui.mode === "schedule" ? "on" : ""}" title="Runs: targets × steps and run order">${icon("clock")} Runs</button>` : ""}</div>
     ${editBtn}
+    ${editBtn && ctx.state.workflow.template === "avica" ? `<button class="btn" data-avica-wizard title="Configure avica.inp">${icon("edit")} avica.inp</button>` : ""}
     <button class="btn" data-act="validate">${icon("validate")} Validate configuration</button>
     ${plans && !sim.active ? runGroup(ctx, project) : `<div class="sim-group ${running ? "on" : ""}">`}${plans && !sim.active ? "" : `
       <button class="btn ${running ? "primary" : ""}" data-act="sim" title="Browser simulation only">${icon(running && !sim.paused ? "sync" : "play", running && !sim.paused ? "spin" : "")}<span id="wf-sim-label">${running ? (sim.paused ? `Paused (${pct}%)` : `Simulating (${pct}%)`) : sim.active ? "Re-run simulation" : "Simulate"}</span></button>

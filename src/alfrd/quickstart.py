@@ -24,6 +24,9 @@ of an item, e.g. ``entrypoint.claude.model`` or ``workflows.0.repeat.iterations`
 from __future__ import annotations
 
 import copy
+import hashlib
+import threading
+from functools import wraps
 import re
 from pathlib import Path
 from typing import Any, Mapping
@@ -38,6 +41,40 @@ class QuickstartError(ValueError):
     def __init__(self, message: str, errors: Mapping[str, str] | None = None):
         super().__init__(message)
         self.errors = dict(errors or {})
+
+
+_LOCKS = {}
+_LOCK_GUARD = threading.Lock()
+
+
+def _locked(fn):
+    @wraps(fn)
+    def run(root, *args, **kwargs):
+        with _LOCK_GUARD:
+            lock = _LOCKS.setdefault(str(Path(root).resolve()), threading.RLock())
+        with lock:
+            return fn(root, *args, **kwargs)
+    return run
+
+
+def _target(root, form):
+    file = form["target"]["file"]
+    if form["id"] == "setup":
+        from alfrd.execution import merged_manifest
+        manifest = merged_manifest(root)
+        if manifest.get("template") == "avica" or (not manifest.get("template") and isinstance(manifest.get("avica"), Mapping)):
+            file = (manifest.get("avica") or {}).get("config") or file
+    if not isinstance(file, str) or not file or "/" in file or "\\" in file or file.startswith("."):
+        raise QuickstartError("configuration must be a file name in the project folder")
+    path = root / file
+    if path.is_symlink() or path.resolve().parent != root:
+        raise QuickstartError("configuration must stay inside the project folder (no symlinks)")
+    form["target"]["file"] = file
+    return path
+
+
+def _hash(path):
+    return hashlib.sha256(path.read_bytes() if path.exists() else b"").hexdigest()
 
 
 def _form(form_id: str, spec: Any) -> dict[str, Any]:
@@ -168,7 +205,7 @@ def current(root: Path, form: Mapping[str, Any]) -> dict[str, Any]:
         return {f["key"]: get_path(data, f["key"]) for f in form["fields"]}
     from alfrd.avica_layout import read_key_values
 
-    values = read_key_values(root / form["target"]["file"])
+    values = read_key_values(_target(root, form))
     return {f["key"]: values.get(f["key"]) for f in form["fields"]}
 
 
@@ -182,6 +219,8 @@ def forms(root: str | Path) -> list[dict[str, Any]]:
         except QuickstartError as exc:
             out.append({"id": str(form_id), "error": str(exc)})
             continue
+        path = _target(root, form)
+        form.update(base_hash=_hash(path), exists=path.exists())
         values = current(root, form)
         for field in form["fields"]:
             field["value"] = values.get(field["key"])
@@ -259,7 +298,8 @@ def coerce(field: Mapping[str, Any], value: Any, root: Path) -> tuple[Any, str |
     raise ValueError("unsupported field type")  # pragma: no cover - _form checked it
 
 
-def apply(root: str | Path, form_id: str, values: Mapping[str, Any], *, source: str = "studio") -> dict[str, Any]:
+@_locked
+def apply(root: str | Path, form_id: str, values: Mapping[str, Any], *, source: str = "studio", base_hash: str | None = None) -> dict[str, Any]:
     """Validate submitted values and write those that changed. Raises QuickstartError (``errors`` per field)."""
     from alfrd import history
 
@@ -274,6 +314,9 @@ def apply(root: str | Path, form_id: str, values: Mapping[str, Any], *, source: 
     unknown = sorted(set(values) - set(known))
     if unknown:
         raise QuickstartError(f"unknown fields: {', '.join(unknown)}")
+    path = _target(root, form)
+    if base_hash is not None and _hash(path) != base_hash:
+        raise history.Conflict(form["target"]["file"], path.read_text() if path.exists() else "", None)
     before = current(root, form)
     changes: dict[str, Any] = {}
     errors: dict[str, str] = {}
@@ -284,7 +327,12 @@ def apply(root: str | Path, form_id: str, values: Mapping[str, Any], *, source: 
                 errors[key] = "required"
             continue
         try:
-            value, warning = coerce(field, values[key], root)
+            raw = values[key]
+            if form["target"]["format"] == "key_value" and isinstance(raw, str) and any(c in raw for c in "\r\n\0#"):
+                raise ValueError("must not contain line breaks, NUL or #")
+            value, warning = coerce(field, raw, root)
+            if key.endswith(".mpi_cores") and value is not None and (not isinstance(value, int) or value < 1):
+                raise ValueError("must be an integer at least 1")
         except ValueError as exc:
             errors[key] = str(exc)
             continue
@@ -295,18 +343,45 @@ def apply(root: str | Path, form_id: str, values: Mapping[str, Any], *, source: 
     if errors:
         raise QuickstartError("some values are not valid: " + "; ".join(f"{known[k]['label']}: {v}" for k, v in errors.items()), errors)
     file = form["target"]["file"]
+    version = None
     if changes and form["target"]["format"] == "key_value":
         from alfrd.studio_defs import update_key_values
 
+        _target(root, form)
+        text = path.read_text() if path.exists() else ""
+        for key in changes:
+            if sum(line.partition("#")[0].split("=", 1)[0].strip() == key for line in text.splitlines() if "=" in line.partition("#")[0]) > 1:
+                raise QuickstartError("duplicate edited key", {key: "duplicate assignments; resolve them in the file"})
         tracked = history.is_tracked(root, file)
         if tracked:
             history.ensure_baseline(root, file)
         update_key_values(root / file, changes)
+        # Keep resolved summary values consistent with the raw configuration.
+        from alfrd.avica_layout import SUMMARY_FILENAMES, manifest_avica
+        import json
+
+        block = manifest_avica(root)
+        cache = root / str(block.get("config_summary_cache") or SUMMARY_FILENAMES[0])
+        if cache.resolve().is_relative_to(root) and cache.is_file() and cache.suffix == ".json":
+            try:
+                data = json.loads(cache.read_text(encoding="utf-8"))
+                for key, value in changes.items():
+                    step, _, param = key.rpartition(".")
+                    for row in data.get("rows", []):
+                        if row.get("parameter") == param and (row.get("step") == step or (not step and (row.get("step") in ("", "other") or str(row.get("source", "")).endswith("/core")))):
+                            row["value"] = value
+                            row["source"] = f"{file}/studio"
+                cache.write_text(json.dumps(data, indent=1, default=str), encoding="utf-8")
+            except (OSError, ValueError, TypeError, AttributeError):
+                pass
+
         if tracked:
-            history.record(root, file, source=source, message=f"quickstart {form_id}: " + ", ".join(sorted(changes))[:200])
+            version = history.record(root, file, source=source, message=f"quickstart {form_id}: " + ", ".join(sorted(changes))[:200])
     elif changes:
         _write_manifest(root, form_id, changes, source)
-    return {"form": form_id, "file": file, "written": changes, "warnings": warnings}
+    return {"form": form_id, "file": file, "written": changes, "warnings": warnings, "base_hash": _hash(path),
+            "backup": file + ".bak" if changes and path.with_name(file + ".bak").exists() else None,
+            "history_tracked": history.is_tracked(root, file), "version": version}
 
 
 def _write_manifest(root: Path, form_id: str, changes: Mapping[str, Any], source: str) -> None:

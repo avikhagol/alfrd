@@ -150,3 +150,129 @@ def test_http_api(service, loop, tmp_path):
     assert ok.status_code == 200 and ok.get_json()["written"] == {"entrypoint.claude.model": "opus"}
     bad = client.post(prefix + "/setup", json={"values": {"workflows.0.repeat.iterations": 0}}, headers=headers)
     assert bad.status_code == 400 and "workflows.0.repeat.iterations" in bad.get_json()["field_errors"]
+
+
+def test_configuration_conflict_backup_and_roundtrip(avica):
+    from alfrd.avica_layout import read_key_values
+    from alfrd.history import Conflict
+
+    path = avica / 'avica.inp'
+    original = path.read_text() + 'unknown = keep\nlegacy.cores = 3\n'
+    path.write_text(original)
+    baseline = form(avica)['base_hash']
+    values = {'folder_for_fits': '/fits', 'use_local_antab': False,
+              'apply_flag_from_idi': True, 'rpicard.mpi_cores': 2,
+              'avica_avg.mpi_cores': 3, 'fits_to_ms.mpi_cores': 4,
+              'snr_threshold_phref': 0, 'size_limit': 2.5,
+              'target_dir': 'out', 'casadir': '/casa',
+              'picard_input_template': '/template', 'picard_input_template_update': '/update'}
+    result = quickstart.apply(avica, 'setup', values, base_hash=baseline)
+    parsed = read_key_values(path)
+    assert all(parsed[k] == v for k, v in values.items())
+    assert parsed['unknown'] == 'keep' and parsed['legacy.cores'] == 3
+    assert '# my settings' in path.read_text() and '# keep' in path.read_text()
+    assert path.with_suffix('.inp.bak').read_text() == original
+    assert result['backup'] == 'avica.inp.bak'
+    with pytest.raises(Conflict):
+        quickstart.apply(avica, 'setup', values, base_hash=baseline)
+
+
+@pytest.mark.parametrize('bad', ['x#bad', 'x\ny', 'x\ry', 'x\0y'])
+def test_injection_rejected(avica, bad):
+    before = (avica / 'avica.inp').read_bytes()
+    with pytest.raises(quickstart.QuickstartError):
+        quickstart.apply(avica, 'setup', {'folder_for_fits': bad})
+    assert (avica / 'avica.inp').read_bytes() == before
+
+
+def test_symlink_and_duplicates_rejected(avica, tmp_path):
+    path = avica / 'avica.inp'
+    path.write_text('folder_for_fits = one\nfolder_for_fits = two\n')
+    with pytest.raises(quickstart.QuickstartError, match='duplicate'):
+        quickstart.apply(avica, 'setup', {'folder_for_fits': 'three'})
+    path.unlink()
+    external = tmp_path / 'outside'
+    external.write_text('untouched')
+    path.symlink_to(external)
+    with pytest.raises(quickstart.QuickstartError, match='symlink'):
+        quickstart.apply(avica, 'setup', {'folder_for_fits': 'three'})
+    assert external.read_text() == 'untouched'
+
+
+def test_avica_http_conflict_and_roundtrip(service, avica, tmp_path):
+    from alfrd.gui import create_app
+    from alfrd.gui.services import RuntimeCatalogReader
+
+    app = create_app({'TESTING': True, 'SECRET_KEY': 'k', 'RUNTIME_SERVICE': service,
+                      'CATALOG_READER': RuntimeCatalogReader(service),
+                      'SQLALCHEMY_DATABASE_URI': f"sqlite:///{tmp_path / 'http.sqlite'}"})
+    client = app.test_client()
+    headers = {'X-CSRF-Token': client.get('/api/studio/session').get_json()['csrf_token']}
+    prefix = f'/api/studio/projects/{service.list_projects()[0].identifier}/quickstart'
+    baseline = client.get(prefix).get_json()['forms'][0]['base_hash']
+    payload = {'values': {'folder_for_fits': '/fits'}, 'base_hash': baseline}
+    assert client.post(prefix + '/setup', json=payload).status_code == 403
+    response = client.post(prefix + '/setup', json=payload, headers=headers)
+    assert response.status_code == 200 and response.get_json()['backup'] == 'avica.inp.bak'
+    assert client.post(prefix + '/setup', json=payload, headers=headers).status_code == 409
+    (avica / 'avica.inp').unlink()
+    (avica / 'avica.inp').symlink_to(tmp_path / 'outside')
+    assert client.post(prefix + '/setup', json=payload, headers=headers).status_code == 400
+
+
+def test_custom_config_and_missing_file(avica):
+    path = project_manifest(avica)
+    data = yaml.safe_load(path.read_text())
+    data.setdefault('avica', {})['config'] = 'custom.inp'
+    path.write_text(yaml.safe_dump(data, sort_keys=False))
+    setup = form(avica)
+    assert setup['target']['file'] == 'custom.inp' and not setup['exists']
+    result = quickstart.apply(avica, 'setup', {'folder_for_fits': '/fits'}, base_hash=setup['base_hash'])
+    assert result['backup'] is None
+    assert (avica / 'custom.inp').read_text() == 'folder_for_fits = /fits\n'
+    before = (avica / 'custom.inp').stat().st_mtime_ns
+    result = quickstart.apply(avica, 'setup', {'folder_for_fits': '/fits'}, base_hash=result['base_hash'])
+    assert result['written'] == {} and (avica / 'custom.inp').stat().st_mtime_ns == before
+    data['avica']['config'] = '../escape.inp'
+    path.write_text(yaml.safe_dump(data, sort_keys=False))
+    with pytest.raises(quickstart.QuickstartError, match='file name'):
+        quickstart.apply(avica, 'setup', {'folder_for_fits': '/fits'})
+
+
+def test_missing_avica_inp_offers_defaults_and_creates_on_save(avica):
+    (avica / 'avica.inp').unlink()
+    setup = form(avica)
+    fields = {f['key']: f for f in setup['fields']}
+    assert setup['exists'] is False and fields['folder_for_fits']['value'] is None
+    assert fields['rpicard.mpi_cores']['default'] == 10 and fields['snr_threshold_phref']['default'] == 7
+    result = quickstart.apply(avica, 'setup', {'folder_for_fits': '/fits'}, base_hash=setup['base_hash'])
+    assert result['backup'] is None and (avica / 'avica.inp').read_text() == 'folder_for_fits = /fits\n'  # defaults not materialized
+
+
+def test_read_only_server_rejects_save_and_keeps_file(service, avica, tmp_path):
+    from alfrd.gui import create_app
+    from alfrd.gui.services import RuntimeCatalogReader
+
+    app = create_app({'TESTING': True, 'SECRET_KEY': 'k', 'RUNTIME_SERVICE': service, 'RUNTIME_MUTATIONS_ENABLED': False,
+                      'CATALOG_READER': RuntimeCatalogReader(service),
+                      'SQLALCHEMY_DATABASE_URI': f"sqlite:///{tmp_path / 'ro.sqlite'}"})
+    client = app.test_client()
+    session = client.get('/api/studio/session').get_json()
+    assert session['mutations_enabled'] is False
+    before = (avica / 'avica.inp').read_bytes()
+    prefix = f'/api/studio/projects/{service.list_projects()[0].identifier}/quickstart'
+    assert client.get(prefix).status_code == 200  # inspecting still works
+    response = client.post(prefix + '/setup', json={'values': {'folder_for_fits': '/x'}},
+                           headers={'X-CSRF-Token': session['csrf_token']})
+    assert response.status_code == 403
+    assert (avica / 'avica.inp').read_bytes() == before
+
+
+@pytest.mark.parametrize('name', ['../escape.inp', '/etc/passwd', 'sub/dir.inp', 'a\\b.inp', '.hidden'])
+def test_config_name_traversal_rejected(avica, name):
+    path = project_manifest(avica)
+    data = yaml.safe_load(path.read_text())
+    data.setdefault('avica', {})['config'] = name
+    path.write_text(yaml.safe_dump(data, sort_keys=False))
+    with pytest.raises(quickstart.QuickstartError):
+        quickstart.apply(avica, 'setup', {'folder_for_fits': '/fits'})
