@@ -154,6 +154,8 @@ export const server = {
   planTurnSet(project, id, step, payload) { return this.mutate(`/studio/projects/${encodeURIComponent(project)}/plans/${encodeURIComponent(id)}/turns/${encodeURIComponent(step)}`, payload); },
   system() { return getJson("/studio/system"); },
   tasks(project) { return getJson(`/studio/projects/${encodeURIComponent(project)}/tasks`); },
+  inputFile(project, path) { return getJson(`/studio/projects/${encodeURIComponent(project)}/input-file${path == null ? "" : "?path=" + encodeURIComponent(path)}`); },
+  saveInputFile(project, payload) { return this.mutate(`/studio/projects/${encodeURIComponent(project)}/input-file`, payload); },
   quickstart(project) { return getJson(`/studio/projects/${encodeURIComponent(project)}/quickstart`); },
   quickstartApply(project, form, values, base_hash) { return this.mutate(`/studio/projects/${encodeURIComponent(project)}/quickstart/${encodeURIComponent(form)}`, { values, base_hash }); },
   taskCreate(project, payload) { return this.mutate(`/studio/projects/${encodeURIComponent(project)}/tasks`, payload); },

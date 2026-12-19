@@ -82,10 +82,12 @@ export async function openAvicaWizard(ctx, project) {
       saving = true; render(); status.textContent = "Saving…";
       try {
         const result = await server.quickstartApply(project, form.id, changes(), form.base_hash);
+        form.base_hash = result.base_hash;
+        form.fields.forEach((f) => { if (f.key in result.written) f.value = result.written[f.key]; });
         Object.assign(initial, draft); status.textContent = `Saved ${result.file}. ${Object.values(result.warnings || {}).join("; ")}`;
         ctx.toast(`Saved ${result.file}`, "ok");
         await ctx.refreshProject?.(project);
-      } catch (e) { uncertain = true; status.textContent = `${e.message} Close and reopen to reload before retrying.`; }
+      } catch (e) { uncertain = !e.status || e.status === 409; status.textContent = e.message + (uncertain ? " Close and reopen to reload before retrying." : " Correct the values and retry."); }
       finally { saving = false; render(); }
     };
     render();

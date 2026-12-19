@@ -771,3 +771,25 @@ The configured `avica.config` must be a basename inside the project, without sym
 A stale file hash causes a conflict: close and reopen to reload before retrying. External editors do not participate in the server lock,
 so an external write between comparison and replacement remains a limitation. Version history is opt-in via
 `history: {files: [alfrd.yaml, avica.inp]}`; the backup itself holds only the previous version.
+# Editing AVICA inputs
+
+In an AVICA project's Workflow tab, click **avica.inp** to open the physical
+configuration in a single dialog. Existing assignments appear in file order.
+Change values or enter a new key and value and click **Add key**, then **Save**.
+The dialog stays open for further saves. Blank values are supported; keys are
+ASCII names with letters, digits, underscores and dots.
+
+Metadata's rPicard input section offers **Edit** for each base file and separate
+**Edit update** actions for configured overrides. These edit physical files,
+not the merged preview. Files with nonassignment content use a complete-text
+editor; **Edit complete text** also allows resolving duplicate assignments.
+
+Saving preserves untouched lines and comments, keeps an exact-byte .bak,
+and replaces the file atomically. A changed disk baseline requires Reload;
+validation errors retain the draft for correction and retry. Read-only sessions
+can inspect files. Traversal, symlinks, binary files and inputs over 1 MiB are
+refused. External input folders cannot be edited.
+
+The in-process project lock coordinates setup and input saves. An external
+editor or another server process can still change a file between the hash check
+and atomic replacement.

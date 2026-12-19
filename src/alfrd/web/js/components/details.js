@@ -48,6 +48,11 @@ function show(main, html, scope) {
 const generic = (ctx, t) => ctx.state.mode === "server" && ctx.state.trees?.[t.project]?.provider === "server";
 
 export function mount(el, ctx) {
+  on(el, "click", "[data-input-edit]", (e, b) => {
+    e.preventDefault(); e.stopPropagation();
+    const t = ctx.target();
+    if (t && ctx.state.mode === "server") import("./input_file_editor.js").then((m) => m.openInputFileEditor(ctx, t.project, b.dataset.inputEdit)).catch((error) => ctx.toast(error.message, "fail"));
+  });
   el.innerHTML = `<div class="md"><div class="card md-head" id="md-head"></div><div id="md-main"></div></div>`;
   el.addEventListener("toggle", (e) => {
     const d = e.target;
@@ -102,7 +107,7 @@ export function render(el, ctx) {
   const head = $("#md-head", el);
   const main = $("#md-main", el);
   if (!t) {
-    head.innerHTML = `<h2>Metadata</h2>`;
+    head.innerHTML = `<h2>Artifacts</h2>`;
     main.innerHTML = `<div class="card empty">Select a target in the header.</div>`;
     return;
   }
@@ -120,7 +125,7 @@ function renderGeneric(el, ctx, t, head, main) {
   const codes = index ? targetCodes(ctx, t) : [];
   const code = codes.length > 1 ? activeCode(ctx, t) : null;
   head.innerHTML = `
-    <div class="row gap wrap"><h2>Metadata</h2><span class="chip">${esc(t.name)}</span><span class="muted small">project <b>${esc(ctx.projectName(t.project))}</b></span><span class="grow"></span>
+    <div class="row gap wrap"><h2>Artifacts</h2><span class="chip">${esc(t.name)}</span><span class="muted small">project <b>${esc(ctx.projectName(t.project))}</b></span><span class="grow"></span>
       ${index ? `<span class="small muted">Project code${codes.length === 1 ? "" : "s"}:</span> <span class="codes">${codeChips(ctx, t, { editable: true })}</span>` : ""}</div>
     ${codes.length > 1 ? `<div class="seg md-codes" role="tablist" aria-label="Project code">${codes.map((c) => `<button data-code-tab="${esc(c.code)}" class="${c.code === code ? "on" : ""}">${esc(c.code)}</button>`).join("")}</div>` : ""}`;
   const [projectCode, workdir] = code ? String(code).split("/") : [];

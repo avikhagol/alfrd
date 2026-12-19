@@ -286,7 +286,7 @@ export function mount(el, ctx) {
   on(el, "click", "[data-act]", (e, b) => act(el, ctx, b.dataset.act, b));
   on(el, "click", "[data-avica-wizard]", () => {
     const project = wfProject(ctx);
-    import("./avica_wizard.js").then((m) => m.openAvicaWizard(ctx, project)).catch((e) => ctx.toast(e.message, "fail"));
+    import("./input_file_editor.js").then((m) => m.openInputFileEditor(ctx, project)).catch((e) => ctx.toast(e.message, "fail"));
   });
   on(el, "click", "[data-wfe]", (e, b) => loadEditor().then((m) => m.handle(ctx, wfProject(ctx), b.dataset.wfe, b)));
   on(el, "change", "[data-wfe-skip], #wfe-total", (e, inp) => wfe?.handleInput(ctx, wfProject(ctx), inp));

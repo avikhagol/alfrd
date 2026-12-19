@@ -841,7 +841,7 @@ def read_workdir(root: str | Path, code: str, target: str | None = None, config:
     if update_dir and update_dir.is_dir():
         for name in PICARD_INP_FILES:
             values = read_key_values(update_dir / name)
-            if values:
+            if (update_dir / name).is_file():
                 updates[name] = values
 
     tpl_res = [pattern_regex(p, {"target": target} if target else None) for p in patterns["input_templates"]]

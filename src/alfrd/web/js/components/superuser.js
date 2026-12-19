@@ -9,7 +9,7 @@ import { confirmPermissions } from "./permission_ui.js";
 
 const API = "/api/studio/superuser";
 const S = { left: false, view: null, ops: null, error: "", opsError: "", draft: null, saving: false, timer: 0, ctx: null, host: null, busy: new Set() };
-const SECTION_LABELS = { workflow: "Workflow", metadata: "Metadata", results: "Results", logs: "Logs", chat: "Chat", config: "Settings" };
+const SECTION_LABELS = { workflow: "Workflow", metadata: "Artifacts", results: "Results", logs: "Logs", chat: "Chat", config: "Settings" };
 const LOCK_HELP = {
   plugins: "Install, update, remove, enable, disable and configure plugins",
   plugin_actions: "Plugin actions that change files or external data",

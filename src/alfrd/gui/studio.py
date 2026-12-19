@@ -748,6 +748,30 @@ def project_manifest_save(project_name: str):
     return jsonify(saved=rel, backup=f"{rel}.bak", manifest_location=manifest_location(root), version=entry, tasks_updated=tasks, project_name=_sync_project_name(project_name, root), hash=history.text_hash(text if text.endswith("\n") else text + "\n"))
 
 
+@studio_api.route("/studio/projects/<project_name>/input-file", methods=["GET", "POST"])
+def project_input_file(project_name):
+    from alfrd import input_files
+    from alfrd.gui.security import require_local_csrf, mutations_enabled
+
+    root = _project_root(project_name)
+    if request.method == "POST":
+        require_local_csrf()
+    try:
+        result = (input_files.save(root, request.get_json(silent=True))
+                  if request.method == "POST" else input_files.representation(root, request.args.get("path")))
+    except input_files.InputError as error:
+        return jsonify(error=dict(code=error.status, message=str(error), **error.extra)), error.status
+    except OSError as error:
+        return _json_error(error, 500)
+    from alfrd.gui.security import lockdown_refusal
+    reason = lockdown_refusal(["file_edits"])
+    result["writable"] = mutations_enabled() and reason is None
+    result["read_only_reason"] = None if result["writable"] else reason or "Read-only session"
+    if request.method == "POST":
+        _poke(project_name)
+    return jsonify(result)
+
+
 @studio_api.get("/studio/projects/<project_name>/quickstart")
 def project_quickstart(project_name: str):
     """Setup forms declared under ``quickstart:`` (template or alfrd.yaml), with current values."""

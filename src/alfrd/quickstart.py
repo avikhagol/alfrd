@@ -216,12 +216,12 @@ def forms(root: str | Path) -> list[dict[str, Any]]:
     for form_id, spec in declared(root).items():
         try:
             form = _form(str(form_id), spec)
-        except QuickstartError as exc:
+            path = _target(root, form)
+            form.update(base_hash=_hash(path), exists=path.exists())
+            values = current(root, form)
+        except (QuickstartError, OSError, UnicodeError) as exc:
             out.append({"id": str(form_id), "error": str(exc)})
             continue
-        path = _target(root, form)
-        form.update(base_hash=_hash(path), exists=path.exists())
-        values = current(root, form)
         for field in form["fields"]:
             field["value"] = values.get(field["key"])
         out.append(form)
