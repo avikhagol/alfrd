@@ -48,7 +48,7 @@ LOCKED_ENDPOINTS = {
                    "studio_api.targets_save", "studio_api.targets_add", "studio_api.targets_remove", "studio_api.notes_create",
                    "studio_api.notes_change", "studio_api.project_quickstart_apply", "studio_api.avica_config_update",
                    "studio_api.chat_settings_save", "studio_api.plan_cells", "api.datasets_import_api",
-                   "studio_api.chat_promote"},
+                   "studio_api.chat_promote", "studio_api.project_input_file"},
 }
 # Allowed even in read-only mode: reads sent as POST, stopping work, the Studio's own housekeeping.
 ALWAYS_ALLOWED = {

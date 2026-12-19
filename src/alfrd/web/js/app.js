@@ -50,7 +50,7 @@ function lazyView(load, styles = []) {
 const VIEWS = [
   { id: "overview", label: "Overview", icon: "overview", mod: overview },
   { id: "workflow", label: "Workflow", icon: "workflow", mod: lazyView(loadCanvas) },
-  { id: "metadata", label: "Metadata", icon: "metadata", mod: lazyView(() => import("./components/details.js")) },
+  { id: "metadata", label: "Artifacts", icon: "metadata", mod: lazyView(() => import("./components/details.js")) },
   { id: "results", label: "Results", icon: "results", mod: lazyView(() => import("./components/results.js").then((m) => (results = m))) },
   { id: "logs", label: "Logs", icon: "log", mod: lazyView(loadLogs) },
   { id: "chat", label: "Chat", icon: "chat", mod: lazyView(() => import("./components/chat_view.js"), ["css/chat.css"]) },
@@ -1266,6 +1266,8 @@ async function writeAvicaConfig(project, changes) {
 
 let clearModalKeys;
 function modal(html, setup, cls = "") {
+  const existing = $("#modal-host").querySelector?.(".modal");
+  if (existing && !existing.dispatchEvent(new Event("beforeclose", { cancelable: true }))) return;
   clearModalKeys?.();
   const previousFocus = document.activeElement;
   const host = $("#modal-host");

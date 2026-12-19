@@ -482,3 +482,11 @@ details.yf-group > summary .icon-btn { margin-left: 4px; }
 @media (max-width: 600px) {
   .avica-wizard .modal-f [role="status"] { flex-basis: 100%; }
 }
+/* Physical input editor: keep long values within the dialog on narrow screens. */
+.input-file-editor { width: min(850px, 96vw); }
+.input-editor-row { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 2fr); gap: 12px; margin-block: 8px; }
+.input-editor textarea { width: 100%; }
+@media (max-width: 600px) {
+  .input-editor-row { grid-template-columns: 1fr; gap: 4px; }
+  .input-file-editor .modal-f { position: sticky; bottom: 0; }
+}

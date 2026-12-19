@@ -1,0 +1,54 @@
+[
+  {
+    "method": "Log.entryAdded",
+    "params": {
+      "entry": {
+        "source": "network",
+        "level": "error",
+        "text": "Failed to load resource: the server responded with a status of 409 (CONFLICT)",
+        "timestamp": 1797584914285.153,
+        "url": "http://127.0.0.1:18761/api/studio/projects/khagol.tmp.alfrd-browser-40qvr9cq.avica.avica/input-file",
+        "networkRequestId": "206965.87"
+      }
+    }
+  },
+  {
+    "method": "Log.entryAdded",
+    "params": {
+      "entry": {
+        "source": "network",
+        "level": "error",
+        "text": "Failed to load resource: the server responded with a status of 403 (FORBIDDEN)",
+        "timestamp": 1797584924548.731,
+        "url": "http://127.0.0.1:18761/api/studio/projects/khagol.tmp.alfrd-browser-40qvr9cq.avica.avica/input-file",
+        "networkRequestId": "206965.186"
+      }
+    }
+  },
+  {
+    "method": "Log.entryAdded",
+    "params": {
+      "entry": {
+        "source": "network",
+        "level": "error",
+        "text": "Failed to load resource: the server responded with a status of 403 (FORBIDDEN)",
+        "timestamp": 1797584925685.857,
+        "url": "http://127.0.0.1:18761/api/studio/projects/khagol.tmp.alfrd-browser-40qvr9cq.basic.basic/input-file",
+        "networkRequestId": "206965.192"
+      }
+    }
+  },
+  {
+    "method": "Log.entryAdded",
+    "params": {
+      "entry": {
+        "source": "network",
+        "level": "error",
+        "text": "Failed to load resource: the server responded with a status of 403 (FORBIDDEN)",
+        "timestamp": 1797584925692.512,
+        "url": "http://127.0.0.1:18761/api/studio/projects/khagol.tmp.alfrd-browser-40qvr9cq.basic.basic/input-file",
+        "networkRequestId": "206965.193"
+      }
+    }
+  }
+]

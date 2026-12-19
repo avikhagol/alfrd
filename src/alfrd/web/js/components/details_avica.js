@@ -76,7 +76,7 @@ export function renderFolder(el, ctx, { activeCode, rerender, show }) {
   const head = $("#md-head", el);
   const main = $("#md-main", el);
   if (!t) {
-    head.innerHTML = `<h2>Metadata</h2>`;
+    head.innerHTML = `<h2>Artifacts</h2>`;
     main.innerHTML = `<div class="card empty">Select a target in the header.</div>`;
     return;
   }
@@ -85,7 +85,7 @@ export function renderFolder(el, ctx, { activeCode, rerender, show }) {
   const codes = targetCodes(ctx, t);
   const code = activeCode(ctx, t);
   head.innerHTML = `
-    <div class="row gap wrap"><h2>Metadata</h2><span class="chip">${esc(t.name)}</span><span class="muted small">ALFRD project <b>${esc(ctx.projectName(t.project))}</b></span><span class="grow"></span>
+    <div class="row gap wrap"><h2>Artifacts</h2><span class="chip">${esc(t.name)}</span><span class="muted small">ALFRD project <b>${esc(ctx.projectName(t.project))}</b></span><span class="grow"></span>
       <span class="small muted">AVICA project code${codes.length === 1 ? "" : "s"}:</span> <span class="codes">${codeChips(ctx, t, { editable: true })}</span></div>
     ${codes.length > 1 ? `<div class="seg md-codes" role="tablist" aria-label="Project code">${codes.map((c) => `<button data-code-tab="${esc(c.code)}" class="${c.code === code ? "on" : ""}">${esc(c.code)}</button>`).join("")}</div>` : ""}
     <p class="muted small">${index && !index.error ? `target_dir <code>${esc(index.targetDir)}/</code> · ${Object.keys(index.codes || {}).length} project code folder(s)${index.logs?.length ? ` · ${index.logs.length} file(s) in ${esc(index.logsDir || "avica.logs")}/` : ""}` : "Open the folder that contains alfrd.yaml (Import → Open project folder) to read avica.meta."}</p>`;
@@ -207,15 +207,17 @@ function inputsBody(ctx, t, wd) {
     : upd.detected
       ? `<code>picard_input_template_update</code> is not set. Found <code>${esc(upd.detected)}/</code> next to alfrd.yaml — set it in avica.inp to apply its overrides.`
       : "No <code>picard_input_template_update</code> configured.";
-  const body = !folders.length ? `<p class="muted">No input_template*/ *.inp files in ${esc(wd.wd)}.</p>` : `
-    <p class="small muted">${note}</p>
+  const edit = (path, label) => ctx.state.mode === "server" ? `<button type="button" class="icon-btn sm" data-input-edit="${esc(path)}" title="Edit ${esc(label)}" aria-label="Edit ${esc(label)}">${icon("edit")}</button>` : "";
+  const updateActions = Object.keys(updFiles).map((name) => edit(`${upd.folder}/${name}`, `update ${name}`)).join(" ");
+  const body = !folders.length ? `${updateActions}<p class="muted">No input_template*/ *.inp files in ${esc(wd.wd)}.</p>` : `
+    <p class="small muted">${note}</p>${updateActions}
     <label class="field"><span>Template folder</span><select id="md-tpl" class="input mono sm">${folders.map((f) => `<option value="${esc(f)}" ${f === choice ? "selected" : ""}>${esc(f.replace(`${wd.wd}/`, ""))}</option>`).join("")}</select></label>
     ${files.map((f) => {
       const updated = f.updated || updFiles[f.file] || {};
       const keys = Object.keys(f.values);
       const added = Object.keys(updated).filter((k) => !(k in f.values));
       const nSup = keys.filter((k) => k in updated).length;
-      return `<details class="inp-file" data-detail-key="${esc(`inp|${choice}|${f.file}`)}"><summary><span class="mono">${esc(f.file)}</span><span class="muted small">${keys.length} keys</span>${nSup ? `<span class="badge tone-warn">${nSup} superseded</span>` : ""}${added.length ? `<span class="badge tone-run">+${added.length} from update</span>` : ""}</summary>
+      return `<details class="inp-file" data-detail-key="${esc(`inp|${choice}|${f.file}`)}"><summary><span class="mono">${esc(f.file)}</span>${edit(`${f.folder}/${f.file}`, f.file)}<span class="muted small">${keys.length} keys</span>${nSup ? `<span class="badge tone-warn">${nSup} superseded</span>` : ""}${added.length ? `<span class="badge tone-run">+${added.length} from update</span>` : ""}</summary>
         <table class="tbl small inp"><tbody>
         ${keys.map((k) => (k in updated
           ? `<tr class="sup"><td class="mono"><b>${esc(k)}</b></td><td class="mono"><b>${esc(updated[k])}</b> <s class="muted">${esc(f.values[k])}</s></td></tr>`
