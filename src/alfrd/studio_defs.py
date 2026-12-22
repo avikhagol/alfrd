@@ -682,21 +682,47 @@ def _format_value(value: Any) -> str:
 def update_key_values(path: str | Path, changes: Mapping[str, Any]) -> dict[str, Any]:
     """Set ``key = value`` lines in an AVICA-style file, keeping comments and order."""
     target = Path(path)
-    lines = target.read_text(encoding="utf-8").splitlines() if target.is_file() else []
+    text = target.read_bytes().decode("utf-8") if target.is_file() else ""
+    lines = text.splitlines(keepends=True)
+    newline = "\r\n" if "\r\n" in text else "\n"
     pending = {str(k): v for k, v in changes.items() if re.fullmatch(r"[A-Za-z_][\w.]*", str(k))}
     written: dict[str, Any] = {}
+    skip_until = 0
     for i, line in enumerate(lines):
-        body, hash_, comment = line.partition("#")
+        if i < skip_until:
+            continue
+        bare = line.rstrip("\r\n")
+        ending = line[len(bare):]
+        body, hash_, comment = bare.partition("#")
         if "=" not in body:
             continue
         key = body.split("=", 1)[0].strip()
         if key in pending:
+            # Consume the same explicit/empty-assignment group as the reader.
+            end = i + 1
+            piece = line.strip()
+            empty = not body.split("=", 1)[1].strip()
+            while piece.endswith("\\") or empty:
+                continued = piece.endswith("\\")
+                empty = False
+                if end == len(lines):
+                    break
+                nxt = lines[end].strip()
+                if not continued and (not nxt or nxt.startswith("#") or "=" in nxt):
+                    break
+                piece = nxt
+                end += 1
+            skip_until = end
+            for j in range(i + 1, end):
+                lines[j] = ""
             indent = line[: len(line) - len(line.lstrip())]
             tail = f"  #{comment}" if hash_ else ""
-            lines[i] = f"{indent}{key} = {_format_value(pending[key])}{tail}"
+            lines[i] = f"{indent}{key} = {_format_value(pending[key])}{tail}{ending}"
             written[key] = pending.pop(key)
     for key, value in pending.items():
-        lines.append(f"{key} = {_format_value(value)}")
+        if lines and not lines[-1].endswith(("\n", "\r")):
+            lines[-1] += newline
+        lines.append(f"{key} = {_format_value(value)}{newline}")
         written[key] = value
     backup = target.with_name(target.name + ".bak")
     if target.is_symlink() or backup.is_symlink():
@@ -708,8 +734,8 @@ def update_key_values(path: str | Path, changes: Mapping[str, Any]) -> dict[str,
 
     descriptor, temporary = tempfile.mkstemp(prefix=".config-", dir=target.parent)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            stream.write("\n".join(lines) + "\n")
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write("".join(lines).encode("utf-8"))
         if target.exists():
             os.chmod(temporary, target.stat().st_mode)
         os.replace(temporary, target)

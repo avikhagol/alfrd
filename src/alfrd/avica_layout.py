@@ -155,13 +155,45 @@ def _coerce(value: str) -> Any:
     return text
 
 
+def _inp_lines(lines):
+    """Join all-key continuations (and legacy orphan values after empty assignments).
+
+    Strip each physical piece, then remove a final backslash and concatenate
+    without a separator. Spaces before the backslash survive; indentation and
+    whitespace after it do not. Semicolons and internal spaces are untouched.
+    """
+    lines = list(lines)
+    i = 0
+    while i < len(lines):
+        text = lines[i].strip()
+        i += 1
+        head = text.split("#", 1)[0]
+        empty = "=" in head and not head.split("=", 1)[1].strip()
+        if text.startswith("#"):
+            yield text
+            continue
+        while text.endswith("\\") or empty:
+            continued = text.endswith("\\")
+            if continued:
+                text = text[:-1]
+            empty = False
+            if i == len(lines):
+                break
+            nxt = lines[i].strip()
+            if not continued and (not nxt or nxt.startswith("#") or "=" in nxt):
+                break
+            text += nxt
+            i += 1
+        yield text
+
+
 def read_key_values(path: str | Path) -> dict[str, Any]:
     """Read AVICA/rPicard ``key = value`` files (``#`` comments ignored)."""
     source = Path(path)
     if not source.is_file():
         return {}
     values: dict[str, Any] = {}
-    for line in source.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in _inp_lines(source.read_text(encoding="utf-8", errors="replace").splitlines()):
         stripped = line.split("#", 1)[0].strip()
         if "=" not in stripped:
             continue
