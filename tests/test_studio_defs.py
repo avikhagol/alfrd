@@ -348,3 +348,14 @@ def test_rediscover_restores_forgotten_and_serve_folder(tree, tmp_path):
     assert session["default_project"] == name and name in session["projects"]
     assert client.get(f"/api/studio/projects/{name}/scan").status_code == 200
     assert client.get("/api/studio/projects/rediscover").get_json()["candidates"] == []
+
+
+def test_update_keeps_untouched_continuation_bytes(tmp_path):
+    inp = tmp_path / "avica.inp"
+    slash = bytes([92])
+    untouched = b"extensions = .fits " + slash + b"\r\n  .uvfits " + slash + b"  \r\n  .ms # keep spacing\r\nother = tail"
+    original = b"changed = old\r\n" + untouched
+    inp.write_bytes(original)
+    update_key_values(inp, {"changed": "new"})
+    assert inp.read_bytes() == b"changed = new\r\n" + untouched
+    assert inp.with_name("avica.inp.bak").read_bytes() == original

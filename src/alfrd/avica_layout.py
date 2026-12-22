@@ -156,7 +156,12 @@ def _coerce(value: str) -> Any:
 
 
 def _inp_lines(lines):
-    """Join explicit continuations and orphan values after empty assignments."""
+    """Join all-key continuations (and legacy orphan values after empty assignments).
+
+    Strip each physical piece, then remove a final backslash and concatenate
+    without a separator. Spaces before the backslash survive; indentation and
+    whitespace after it do not. Semicolons and internal spaces are untouched.
+    """
     lines = list(lines)
     i = 0
     while i < len(lines):
@@ -194,8 +199,7 @@ def read_key_values(path: str | Path) -> dict[str, Any]:
             continue
         key, value = (part.strip() for part in stripped.split("=", 1))
         if key:
-            values[key] = (";".join(item.strip() for item in value.split(";") if item.strip())
-                           if key == "flagfile_extensions" else _coerce(value))
+            values[key] = _coerce(value)
     return values
 
 
