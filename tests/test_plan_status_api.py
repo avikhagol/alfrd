@@ -7,7 +7,6 @@ import json
 import os
 import signal
 import sys
-import threading
 import time
 from importlib import resources
 from pathlib import Path
@@ -201,15 +200,27 @@ def test_since_cursor_events_and_wait(project):
     assert done.exit_code == 0 and json.loads(done.output)["reason"] == "done"
 
 
-def test_wait_returns_when_the_plan_changes(project):
+def _cancel_after_first_snapshot(monkeypatch, project, folder):
+    # The control request and final status each change the cursor. Complete
+    # both writes between polls so the next snapshot includes the cancel event.
+    plan_status = api.plan_status
+
+    def snapshot_then_cancel(*args, **kwargs):
+        doc = plan_status(*args, **kwargs)
+        monkeypatch.setattr(api, "plan_status", plan_status)
+        scheduler.control(project, folder.id, "cancel", spawn=False)
+        return doc
+
+    monkeypatch.setattr(api, "plan_status", snapshot_then_cancel)
+
+
+def test_wait_returns_when_the_plan_changes(project, monkeypatch):
     _plan(project, targets=("T1",))
     folder = scheduler.create_plan(project)
     scheduler.control(project, folder.id, "pause")
-    timer = threading.Timer(0.5, lambda: scheduler.control(project, folder.id, "cancel", spawn=False))
-    timer.start()
+    _cancel_after_first_snapshot(monkeypatch, project, folder)
     t0 = time.monotonic()
     doc = api.wait(project, until="any-change", timeout=10, poll=0.1)
-    timer.join()
     assert doc["reason"] == "changed" and time.monotonic() - t0 < 5
     assert doc["plan"]["status"] == "cancelled"
 
@@ -303,7 +314,7 @@ def test_http_events_integer_since_returns_structured_json(server, project):
     assert client.get(url + "?since=bogus").status_code == 400
 
 
-def test_http_long_poll_returns_early_on_change(server, project):
+def test_http_long_poll_returns_early_on_change(server, project, monkeypatch):
     app, pid = server
     client = app.test_client()
     _plan(project, targets=("T1",))
@@ -313,11 +324,9 @@ def test_http_long_poll_returns_early_on_change(server, project):
     t0 = time.monotonic()
     same = client.get(f"/api/v1/projects/{pid}/plans/latest?since={cursor}&wait=0.5").get_json()
     assert same["changed"] is False and time.monotonic() - t0 >= 0.4
-    timer = threading.Timer(0.4, lambda: scheduler.control(project, folder.id, "cancel", spawn=False))
-    timer.start()
+    _cancel_after_first_snapshot(monkeypatch, project, folder)
     t0 = time.monotonic()
     doc = client.get(f"/api/v1/projects/{pid}/plans/latest?since={cursor}&wait=30").get_json()
-    timer.join()
     assert doc["changed"] is True and doc["plan"]["status"] == "cancelled" and time.monotonic() - t0 < 10
     assert any(e["type"] == "plan" and e["text"] == "cancel" for e in doc["events"])
 
